@@ -14,6 +14,7 @@ venv/
 # Local data, downloads & caches
 library/
 data/
+!src/echoloop/connected_speech/data/
 articles/
 downloads/
 cache/
@@ -40,6 +41,20 @@ Thumbs.db
 tests/
 test_*.py
 *_test.py
+!tests/
+tests/*
+!tests/test_streams.py
+!tests/test_job_stream_frontend.py
+!tests/test_module_pages.py
+!tests/test_global_search_frontend.py
+!tests/test_search.py
+!tests/test_connected_speech.py
+!tests/test_connected_speech_regressions.py
+!tests/test_connected_speech_api_validation.py
+!tests/test_connected_speech_dom.py
+!tests/test_knowledge.py
+!tests/test_knowledge_frontend.py
+!tests/test_reading.py
 tmp_rss_verify/
 .pytest_cache/
 .coverage
@@ -50,3 +65,8 @@ htmlcov/
 .agents/
 .github/
 transfer/
+.codegraph/
+
+ref/
+.playwright-cli/
+repomix-output-echolop.md

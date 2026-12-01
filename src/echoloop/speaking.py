@@ -255,7 +255,17 @@ def feedback_instructions(lang: str, mode: str = "ielts") -> str:
     )
 
 
-def feedback(part: int, question: str, transcript: str, stats: dict, settings, lang: str, mode: str = "ielts") -> dict:
+def feedback(
+    part: int,
+    question: str,
+    transcript: str,
+    stats: dict,
+    settings,
+    lang: str,
+    mode: str = "ielts",
+    target_words: list[str] | None = None,
+) -> dict:
+    from . import output_loop
     from .translate import TranslationError, _json_reply, chat
 
     source = json.dumps({"part": part, "question": question[:600], "transcript": transcript[:6000],
@@ -263,7 +273,10 @@ def feedback(part: int, question: str, transcript: str, stats: dict, settings, l
     reply = _json_reply(chat(source, settings, feedback_instructions(lang, mode), timeout=180, purpose="speaking"))
     if not isinstance(reply, dict) or not isinstance(reply.get("criteria"), list):
         raise TranslationError("模型没有返回评分，请重试或换一个模型。")
-    return clean_feedback(reply, mode=mode)
+    out = clean_feedback(reply, mode=mode)
+    if target_words:
+        out.update(output_loop.match_target_words(transcript, target_words))
+    return out
 
 
 def _band(value) -> float | None:

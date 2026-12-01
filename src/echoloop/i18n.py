@@ -46,7 +46,7 @@ KEEP_CJK_PUNCTUATION = {"ja"}  # Japanese uses 。、 itself
 
 # ------------------------------------------------------------------ settings
 def _fresh_install() -> bool:
-    if (LIBRARY_DIR / "profile.json").exists():
+    if (LIBRARY_DIR / "profile.json").exists() or (LIBRARY_DIR / "recent.json").exists() or (LIBRARY_DIR / "activity.json").exists():
         return False
     return not any((d / "data.json").exists() for d in LIBRARY_DIR.iterdir()) if LIBRARY_DIR.exists() else True
 
@@ -88,30 +88,44 @@ def load(accept: str | None = None) -> dict:
     if s is None:
         detected = from_browser(accept)
         if detected and _fresh_install():
-            return save({"ui": detected, "native": detected})
+            return save({"ui": detected, "native": detected}, confirmed=False)
         s = {}
     return _normalize(s)
 
 
-def save(changes: dict) -> dict:
+def save(changes: dict, *, confirmed: bool = True) -> dict:
     with _lock:
-        current = _normalize(_read() or {})
+        raw = _read() or {}
+        current = _normalize(raw)
         if changes.get("ui") in UI_LANGS:
             current["ui"] = changes["ui"]
         if languages.valid(changes.get("native")):
             current["native"] = changes["native"]
         elif changes.get("zh") in ZH_VARIANTS:
             current["native"] = changes["zh"]
+        keep_confirmed = bool(confirmed) or bool(raw.get("confirmed"))
         LIBRARY_DIR.mkdir(parents=True, exist_ok=True)
         tmp = SETTINGS_PATH.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"ui": current["ui"], "native": current["native"]}, ensure_ascii=False),
-                       encoding="utf-8")
+        tmp.write_text(
+            json.dumps({"ui": current["ui"], "native": current["native"], "confirmed": keep_confirmed}, ensure_ascii=False),
+            encoding="utf-8",
+        )
         tmp.replace(SETTINGS_PATH)
         return _normalize(current)
 
 
+def is_confirmed() -> bool:
+    s = _read()
+    if s is None:
+        return not _fresh_install()
+    if "confirmed" in s:
+        return bool(s["confirmed"])
+    return True
+
+
 def public(accept: str | None = None) -> dict:
-    return {**load(accept), "uiOptions": UI_LANGS, "nativeOptions": languages.options(),
+    loaded = load(accept)
+    return {**loaded, "confirmed": is_confirmed(), "uiOptions": UI_LANGS, "nativeOptions": languages.options(),
             "englishNames": {code: info["english"] for code, info in languages.LANGUAGES.items()},
             "rtl": [code for code, info in languages.LANGUAGES.items() if info.get("rtl")]}
 

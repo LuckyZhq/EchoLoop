@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>语音知识</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/css/knowledge.css">
+</head>
+<body>
+<div class="workspace">
+  <aside class="workspace-nav"></aside>
+  <main class="wrap knowledge-wrap">
+    <header class="page-heading">
+      <div>
+        <h1>语音知识</h1>
+        <p>把语流音变规则拆解成可以听懂、也可以模仿的教学卡片。</p>
+      </div>
+      <span class="select-wrap">
+        <select class="btn" id="knowAccent" aria-label="默认口音">
+          <option value="en-US">美式 en-US</option>
+          <option value="en-GB">英式 en-GB</option>
+        </select>
+      </span>
+    </header>
+
+    <div class="tabs" id="knowTabs" role="tablist" aria-label="语音知识分区"></div>
+
+    <section id="catalogPanel" role="tabpanel" aria-label="规则图谱" hidden>
+      <div id="ruleCatalog">
+        <div class="topic-filter" id="categoryFilter" aria-label="分类筛选"></div>
+        <div class="topic-filter" id="practiceFilter" aria-label="策略筛选"></div>
+        <div class="muted" id="ruleCount"></div>
+        <div class="rule-grid" id="ruleGrid"></div>
+      </div>
+      <div id="ruleDetail" hidden>
+        <div class="rule-detail-actions">
+          <button type="button" class="btn" id="backToCatalog">← 返回规则图谱</button>
+          <span class="rule-detail-nav">
+            <button type="button" class="btn" id="prevRule">← 上一条</button>
+            <button type="button" class="btn" id="nextRule">下一条 →</button>
+          </span>
+        </div>
+        <div id="ruleDetailBody"></div>
+      </div>
+    </section>
+
+    <section id="sandboxPanel" role="tabpanel" aria-label="实时拆解器" hidden>
+      <div class="topic-filter" id="sandboxPresets" aria-label="预设例句"></div>
+      <textarea id="sandboxInput" rows="3" placeholder="输入一句英文，按 Ctrl/Cmd + Enter 开始拆解" spellcheck="false"></textarea>
+      <div class="sandbox-controls">
+        <span class="select-wrap"><select class="btn" id="sandboxAccent"><option value="en-US">美式 en-US</option><option value="en-GB">英式 en-GB</option></select></span>
+        <span class="select-wrap"><select class="btn" id="sandboxStyle"><option value="careful">careful</option><option value="natural" selected>natural</option><option value="casual">casual</option></select></span>
+        <span class="select-wrap"><select class="btn" id="sandboxDisplay"><option value="learner">教学易读</option><option value="ipa">严格 IPA</option></select></span>
+        <button type="button" class="btn primary" id="sandboxGo">开始拆解 →</button>
+      </div>
+      <div class="sandbox-stage" id="sandboxStage"></div>
+      <div class="sandbox-actions">
+        <button type="button" class="btn" id="sandboxSlow">慢速朗读</button>
+        <button type="button" class="btn" id="sandboxNormal">常速朗读</button>
+      </div>
+      <div class="sandbox-hits" id="sandboxHits"></div>
+      <div id="sandboxHitDetail" hidden></div>
+    </section>
+
+    <section id="cheatsheetPanel" role="tabpanel" aria-label="速查手册" hidden>
+      <div class="cheat-toolbar">
+        <div class="tabs" id="cheatTabs" role="tablist" aria-label="速查手册分区"></div>
+        <div class="cheat-search-wrap">
+          <svg class="cheat-search-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M7 1a6 6 0 1 0 3.76 10.68l3.28 3.28a.75.75 0 0 0 1.06-1.06l-3.28-3.28A6 6 0 0 0 7 1Zm0 1.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9Z" fill="currentColor"/></svg>
+          <input type="search" id="cheatSearch" placeholder="搜索单词、释义、例句或音标" aria-label="速查手册搜索">
+        </div>
+        <span id="cheatCount" class="cheat-count"></span>
+      </div>
+      <div class="cheat-card" id="cheatBody"></div>
+    </section>
+  </main>
+</div>
+<script src="/static/common.js"></script>
+<script type="module" src="/static/js/pages/knowledge.js"></script>
+</body>
+</html>

@@ -64,7 +64,7 @@ function render() {
     <div class="vitem book-word">
       <div>
         <div class="h"><b>${esc(w.en)}</b>${w.phonetic ? `<span class="muted">/${esc(w.phonetic)}/</span>` : ""}</div>
-        <div class="book-meaning">${esc(w.zh)}</div>
+        <div class="book-meaning">${formatMeaningHtml(w.zh)}</div>
       </div>
       <div class="ops">
         <button class="iconbtn" data-speak="${esc(w.en)}" title="发音" aria-label="发音">${iconSvg("speak")}</button>

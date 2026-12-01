@@ -41,6 +41,10 @@ class TranslationSettings:
     api_key: str = field(default="", repr=False)
     provider: str = "custom"
     profiles: dict = field(default_factory=dict, repr=False)
+    proxy: str = ""
+    cs_accent: str = "en-US"
+    cs_style: str = "natural"
+    cs_display: str = "learner"
 
     def api_profiles(self) -> dict:
         profiles = self.profiles.copy()
@@ -56,6 +60,10 @@ class TranslationSettings:
             "model": self.model,
             "hasApiKey": bool(self.api_key),
             "provider": self.provider,
+            "proxy": self.proxy,
+            "csAccent": self.cs_accent,
+            "csStyle": self.cs_style,
+            "csDisplay": self.cs_display,
             "providers": [
                 {"id": provider, "name": name, "baseUrl": profile.get("base_url", base_url),
                  "model": profile.get("model", model), "hasSavedModel": bool(profile.get("model")),
@@ -102,13 +110,45 @@ def _base_url(value: str) -> str:
     return value
 
 
+def _proxy_url(value: str) -> str:
+    value = value.strip()
+    if not value or value == "direct":
+        return value
+    if "://" not in value:
+        value = "http://" + value
+    try:
+        parsed = urlsplit(value)
+        _ = parsed.port
+    except ValueError:
+        raise ValueError("请输入有效的代理地址，例如 http://127.0.0.1:7897 或 socks5://127.0.0.1:7898。") from None
+    if (not parsed.hostname or parsed.scheme not in ("http", "https", "socks5", "socks5h")
+            or parsed.query or parsed.fragment or re.search(r"[\s\\]", value)):
+        raise ValueError("代理地址格式有误，仅支持 http、https、socks5 或 socks5h。")
+    return value.rstrip("/")
+
+
+def _connected_preferences(payload: dict, current: TranslationSettings) -> dict:
+    values = {
+        "cs_accent": payload.get("csAccent", current.cs_accent),
+        "cs_style": payload.get("csStyle", current.cs_style),
+        "cs_display": payload.get("csDisplay", current.cs_display),
+    }
+    allowed = {"cs_accent": {"en-US", "en-GB"}, "cs_style": {"careful", "natural", "casual"},
+               "cs_display": {"learner", "ipa"}}
+    if any(not isinstance(values[key], str) or values[key] not in choices for key, choices in allowed.items()):
+        raise ValueError("语流音变偏好值无效。")
+    return values
+
+
 def settings_from(payload: dict, current: TranslationSettings, *, require_model: bool = True) -> TranslationSettings:
     engine = payload.get("engine", current.engine)
     if engine not in ("local", "api"):
         raise ValueError("请选择一个翻译方式。")
+    proxy = _proxy_url(_text(payload, "proxy", current.proxy, 512)) if "proxy" in payload else current.proxy
+    cs = _connected_preferences(payload, current)
     profiles = current.api_profiles()
     if engine == "local":
-        return TranslationSettings(engine="local", profiles=profiles)
+        return TranslationSettings(engine="local", profiles=profiles, proxy=proxy, **cs)
     provider = payload.get("provider", current.provider)
     if not isinstance(provider, str) or provider not in API_PROVIDERS:
         raise ValueError("请选择一个 API 服务商。")
@@ -135,9 +175,23 @@ def settings_from(payload: dict, current: TranslationSettings, *, require_model:
         if current.engine == "api":
             profiles.pop(current.provider, None)
         return TranslationSettings(current.engine, current.base_url, current.model, current.api_key,
-                                   current.provider, profiles)
+                                   current.provider, profiles, proxy, **cs)
     profiles.pop(provider, None)
-    return TranslationSettings(engine, base_url, model, key, provider, profiles)
+    return TranslationSettings(engine, base_url, model, key, provider, profiles, proxy, **cs)
+
+
+def save_proxy(raw_proxy: object) -> TranslationSettings:
+    if not isinstance(raw_proxy, str) or len(raw_proxy) > 512:
+        raise ValueError("代理地址格式或长度有误。")
+    proxy = _proxy_url(raw_proxy)
+    with _lock:
+        current = load_settings()
+        updated = TranslationSettings(
+            current.engine, current.base_url, current.model, current.api_key,
+            current.provider, current.profiles, proxy, current.cs_accent, current.cs_style, current.cs_display,
+        )
+        _write(updated)
+        return updated
 
 
 def settings_for_engine(engine: str | None, current: TranslationSettings | None = None) -> TranslationSettings:
@@ -149,7 +203,8 @@ def settings_for_engine(engine: str | None, current: TranslationSettings | None 
         raise ValueError("无效的解析引擎。")
     if engine == "local":
         return current if current.engine == "local" else TranslationSettings(
-            engine="local", profiles=current.api_profiles()
+            engine="local", profiles=current.api_profiles(), cs_accent=current.cs_accent,
+            cs_style=current.cs_style, cs_display=current.cs_display,
         )
     if current.engine == "api" and current.base_url and current.model:
         return current
@@ -180,7 +235,8 @@ def settings_for_engine(engine: str | None, current: TranslationSettings | None 
     provider, base_url, model, api_key = chosen
     rest = {k: v for k, v in profiles.items() if k != provider}
     return TranslationSettings(engine="api", base_url=base_url, model=model, api_key=api_key,
-                               provider=provider, profiles=rest)
+                               provider=provider, profiles=rest, cs_accent=current.cs_accent,
+                               cs_style=current.cs_style, cs_display=current.cs_display)
 
 
 def save_settings(payload: dict) -> TranslationSettings:
@@ -222,10 +278,12 @@ def store_key(provider: str, key: str, base_url: str = "") -> None:
                               "model": old.get("model", API_PROVIDERS[provider][2]), "api_key": key}
         if current.engine == "api" and current.provider == provider:
             new = TranslationSettings(current.engine, profiles[provider]["base_url"], current.model, key, provider,
-                                      {k: v for k, v in profiles.items() if k != provider})
+                                      {k: v for k, v in profiles.items() if k != provider}, current.proxy,
+                                      current.cs_accent, current.cs_style, current.cs_display)
         else:
             if current.engine == "api":
                 profiles.pop(current.provider, None)
             new = TranslationSettings(current.engine, current.base_url, current.model, current.api_key,
-                                      current.provider, profiles)
+                                      current.provider, profiles, current.proxy,
+                                      current.cs_accent, current.cs_style, current.cs_display)
         _write(new)

@@ -643,6 +643,256 @@ def translate_cues(cues: list[dict], progress=None, *, settings: TranslationSett
     return "api+local" if api_batches else "local"
 
 
+def _short_error_reason(exc: Exception | str) -> str:
+    msg = str(exc).strip().splitlines()[0] if str(exc).strip() else type(exc).__name__
+    return msg[:120]
+
+
+def translate_cues_with_fallback(
+    cues: list[dict],
+    progress=None,
+    *,
+    settings: TranslationSettings | None = None,
+    log=lambda msg: None,
+    lang: str = "zh-CN",
+) -> dict:
+    """3-tier translation for video import: L1 (LLM API) -> L2 (local Argos) -> L3 (keep English only).
+
+    Never raises on translation failure so video + English cues can always finish importing.
+    """
+    lang = languages.stored(lang)
+    if lang == "en":
+        for c in cues:
+            c["zh"] = ""
+            c.pop("seg", None)
+            c.pop("zhLow", None)
+        return {
+            "translator": "none",
+            "translation_status": "none",
+            "translation_fallback_reason": "",
+            "translation_mode_used": "none",
+        }
+
+    if not (settings and settings.engine == "api"):
+        try:
+            _translate_local(cues, progress, lang=lang, log=log)
+            return {
+                "translator": "local",
+                "translation_status": "local",
+                "translation_fallback_reason": "",
+                "translation_mode_used": "local",
+            }
+        except Exception as exc:
+            reason = _short_error_reason(exc)
+            for c in cues:
+                c["zh"] = ""
+                c.pop("seg", None)
+                c.pop("zhLow", None)
+            log(f"API 与本地翻译均未成功（{reason}），已导入视频与英文字幕，可点击「重新翻译」补充中文。")
+            return {
+                "translator": "none",
+                "translation_status": "none",
+                "translation_fallback_reason": reason,
+                "translation_mode_used": "none",
+            }
+
+    total = max(1, len(cues))
+    batches = [cues[i:i + API_BATCH] for i in range(0, len(cues), API_BATCH)]
+    done_lines = 0
+    progress_lock = threading.Lock()
+    stop = threading.Event()
+    stop_reason = ""
+    billed_failures = 0
+
+    def run(batch: list[dict]):
+        nonlocal done_lines, stop_reason, billed_failures
+        if stop.is_set():
+            return None
+        try:
+            result = _translate_batch_with_retry([cue["text"] for cue in batch], settings, log, lang)
+        except TranslationError as error:
+            with progress_lock:
+                if not error.retryable:
+                    stop_reason = stop_reason or f"{error} "
+                    stop.set()
+                elif error.billed:
+                    billed_failures += 1
+                    if billed_failures >= MAX_BILLED_FAILURES and not stop.is_set():
+                        stop_reason = f"{billed_failures} 批请求已经计费却没有用上，为免继续扣费，"
+                        stop.set()
+            return error
+        except Exception as error:
+            return TranslationError(_short_error_reason(error))
+        with progress_lock:
+            done_lines += len(batch)
+            if progress:
+                progress(done_lines / total)
+        return result
+
+    with ThreadPoolExecutor(max_workers=API_PARALLEL) as pool:
+        results = list(pool.map(run, batches))
+
+    api_batches = local_batches = empty_batches = 0
+    llm_reason = ""
+    local_reason = ""
+    warned_config = False
+    for index, (batch, result) in enumerate(zip(batches, results)):
+        start = index * API_BATCH
+        if isinstance(result, list):
+            for cue, (translation, chunks) in zip(batch, result, strict=True):
+                cue["zh"] = translation
+                cue["seg"] = align_chunks(cue["text"], chunks, lang)
+                cue.pop("zhLow", None)
+            api_batches += 1
+            continue
+        if isinstance(result, TranslationError):
+            if not llm_reason:
+                llm_reason = _short_error_reason(result)
+            if result.billed:
+                log(f"⚠ {result}")
+                log(f"第 {start + 1}–{start + len(batch)} 句改用本地翻译：这批已经计费，为免重复付费不再重发。")
+            elif result.retryable:
+                log(f"⚠ {result} 第 {start + 1}–{start + len(batch)} 句改用本地翻译。")
+            elif not warned_config:
+                warned_config = True
+                log(f"⚠ {stop_reason}其余字幕改用本地翻译。")
+        elif not llm_reason and stop_reason:
+            llm_reason = _short_error_reason(stop_reason)
+            if not warned_config:
+                warned_config = True
+                log(f"⚠ {stop_reason}其余字幕改用本地翻译。")
+
+        try:
+            _translate_local(batch, progress, start, total, lang, log)
+            local_batches += 1
+        except Exception as local_exc:
+            if not local_reason:
+                local_reason = _short_error_reason(local_exc)
+            for cue in batch:
+                cue["zh"] = ""
+                cue.pop("seg", None)
+                cue.pop("zhLow", None)
+            empty_batches += 1
+
+    if local_batches == 0 and empty_batches == 0:
+        return {
+            "translator": "api",
+            "translation_status": "llm",
+            "translation_fallback_reason": "",
+            "translation_mode_used": "api",
+        }
+
+    if empty_batches == 0:
+        reason = llm_reason or "API 翻译未成功"
+        log(f"API 翻译未成功（{reason}），已自动改用本地翻译完成导入。")
+        if api_batches > 0:
+            return {
+                "translator": "api+local",
+                "translation_status": "partial_local",
+                "translation_fallback_reason": reason,
+                "translation_mode_used": "api",
+            }
+        return {
+            "translator": "local",
+            "translation_status": "local",
+            "translation_fallback_reason": reason,
+            "translation_mode_used": "local",
+        }
+
+    parts = [p for p in (llm_reason, f"本地翻译：{local_reason}" if local_reason else "") if p]
+    combined_reason = "；".join(parts) or "翻译服务不可用"
+    log(f"API 与本地翻译均未成功（{combined_reason}），已导入视频与英文字幕，可点击「重新翻译」补充中文。")
+    if api_batches == 0 and local_batches == 0:
+        return {
+            "translator": "none",
+            "translation_status": "none",
+            "translation_fallback_reason": combined_reason,
+            "translation_mode_used": "none",
+        }
+    return {
+        "translator": "api+local" if api_batches else "local",
+        "translation_status": "partial_none",
+        "translation_fallback_reason": combined_reason,
+        "translation_mode_used": "api" if api_batches else "local",
+    }
+
+
+def translate_cues_strict(
+    cues: list[dict],
+    progress=None,
+    *,
+    settings: TranslationSettings | None = None,
+    log=lambda msg: None,
+    lang: str = "zh-CN",
+) -> dict:
+    """Strict translation for explicit retranslate: fails with a clear error instead of overwriting with empty zh."""
+    lang = languages.stored(lang)
+    if lang == "en":
+        for c in cues:
+            c["zh"] = ""
+            c.pop("seg", None)
+            c.pop("zhLow", None)
+        return {
+            "translator": "none",
+            "translation_status": "none",
+            "translation_fallback_reason": "",
+            "translation_mode_used": "none",
+        }
+
+    if not (settings and settings.engine == "api"):
+        _translate_local(cues, progress, lang=lang, log=log)
+        return {
+            "translator": "local",
+            "translation_status": "local",
+            "translation_fallback_reason": "",
+            "translation_mode_used": "local",
+        }
+
+    total = max(1, len(cues))
+    batches = [cues[i:i + API_BATCH] for i in range(0, len(cues), API_BATCH)]
+    done_lines = 0
+    progress_lock = threading.Lock()
+    stop = threading.Event()
+
+    def run(batch: list[dict]):
+        nonlocal done_lines
+        if stop.is_set():
+            return None
+        try:
+            result = _translate_batch_with_retry([cue["text"] for cue in batch], settings, log, lang)
+        except TranslationError as error:
+            if not error.retryable:
+                stop.set()
+            return error
+        with progress_lock:
+            done_lines += len(batch)
+            if progress:
+                progress(done_lines / total)
+        return result
+
+    with ThreadPoolExecutor(max_workers=API_PARALLEL) as pool:
+        results = list(pool.map(run, batches))
+
+    first_error = next((r for r in results if isinstance(r, TranslationError)), None)
+    if first_error is not None:
+        raise first_error
+    if any(r is None for r in results):
+        raise TranslationError("API 翻译未完成，请检查设置后重试。")
+
+    for batch, result in zip(batches, results, strict=True):
+        for cue, (translation, chunks) in zip(batch, result, strict=True):
+            cue["zh"] = translation
+            cue["seg"] = align_chunks(cue["text"], chunks, lang)
+            cue.pop("zhLow", None)
+
+    return {
+        "translator": "api",
+        "translation_status": "llm",
+        "translation_fallback_reason": "",
+        "translation_mode_used": "api",
+    }
+
+
 # ------------------------------------------------------------------ word meanings in the learner's language
 MEANING_BATCH = 20
 CJK_LANGS = {"zh", "ja", "ko"}

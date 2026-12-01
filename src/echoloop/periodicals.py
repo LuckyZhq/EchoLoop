@@ -4,12 +4,13 @@ from __future__ import annotations
 import calendar
 import hashlib
 import json
+import logging
 import os
 import re
-import shutil
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ThreadPoolExecutor, as_completed
+from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from io import BytesIO
 from pathlib import Path
@@ -22,7 +23,7 @@ from bs4 import BeautifulSoup
 from curl_cffi import requests as cffi_requests
 from PIL import Image
 
-from . import reading, usage
+from . import reading
 from .config import DATA_DIR
 
 SOURCES: list[dict[str, Any]] = [
@@ -159,6 +160,9 @@ HEADERS = {
 _index_lock = threading.Lock()
 _sync_lock = threading.Lock()
 _fetch_locks_guard = threading.Lock()
+_in_flight: dict[str, Future] = {}
+_image_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="periodical-images")
+_image_in_flight: set[str] = set()
 _fetch_locks: dict[str, threading.Lock] = {}
 _last_sync_at = 0.0
 _sync_in_progress = False
@@ -170,14 +174,17 @@ def _index_path() -> Path:
 
 
 def _images_root() -> Path:
-    return DATA_DIR / "article_images"
+    return DATA_DIR / "media" / "periodicals"
 
 
 def image_file_path(aid: str, filename: str) -> Path | None:
     if not reading.ARTICLE_ID.match(aid) or not SAFE_IMG_NAME.match(filename):
         return None
     p = _images_root() / aid / filename
-    return p if p.is_file() else None
+    if p.is_file():
+        return p
+    old = DATA_DIR / "article_images" / aid / filename
+    return old if old.is_file() else None
 
 
 def _get_fetch_lock(aid: str) -> threading.Lock:
@@ -233,27 +240,6 @@ def _save_index(items: dict[str, dict[str, Any]]) -> None:
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
-
-
-def cleanup_legacy_graded() -> int:
-    """Remove the 20 legacy built-in graded seed articles from ARTICLES_DIR without touching classics or custom."""
-    if not reading.ARTICLES_DIR.is_dir():
-        return 0
-    removed = 0
-    for d in list(reading.ARTICLES_DIR.iterdir()):
-        if not d.is_dir() or not reading.ARTICLE_ID.match(d.name):
-            continue
-        f = d / "data.json"
-        if not f.is_file():
-            continue
-        try:
-            data = json.loads(f.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if data.get("graded") and not data.get("classicManaged") and data.get("section") != "classic":
-            shutil.rmtree(d, ignore_errors=True)
-            removed += 1
-    return removed
 
 
 def _parse_published(entry: Any) -> tuple[str, int]:
@@ -406,7 +392,6 @@ def sync_feeds(per_source_limit: int = DEFAULT_PER_SOURCE, force: bool = False) 
 
         _sync_in_progress = True
         try:
-            cleanup_legacy_graded()
             fetched: list[dict[str, Any]] = []
             errors: list[str] = []
             with ThreadPoolExecutor(max_workers=4) as pool:
@@ -437,12 +422,11 @@ def sync_feeds(per_source_limit: int = DEFAULT_PER_SOURCE, force: bool = False) 
 
 
 def ensure_seeded_async() -> None:
-    """On startup: remove legacy test articles and, if periodicals index is empty, sync feeds in background."""
+    """Sync feeds in the background if the periodicals index is empty."""
     global _startup_started
     if _startup_started:
         return
     _startup_started = True
-    cleanup_legacy_graded()
     if _load_index():
         return
 
@@ -484,7 +468,12 @@ def overview() -> dict[str, Any]:
     items = _load_index()
     saved_map = {a["id"]: a for a in reading.list_articles(include_managed=False) if a.get("section") == "periodical"}
     periodicals = [_public_item(meta, saved_map) for meta in items.values()]
-    periodicals.sort(key=lambda x: (-x.get("publishedTs", 0), x["title"]))
+    periodicals.sort(key=lambda x: (
+        0 if x.get("readAt") else 1,
+        -float(x.get("readAt") or 0),
+        -x.get("publishedTs", 0),
+        x["title"],
+    ))
     present_cats = {p["category"] for p in periodicals if p.get("category")}
     categories = [c for c in CATEGORY_ORDER if c in present_cats]
     for c in sorted(present_cats):
@@ -506,6 +495,10 @@ def uncached_stub(aid: str) -> dict[str, Any] | None:
     meta = get_meta(aid)
     if not meta:
         return None
+    try:
+        updated_at = datetime.fromtimestamp(_index_path().stat().st_mtime, timezone.utc).isoformat()
+    except OSError:
+        updated_at = None
     return {
         "id": aid,
         "title": meta["title"],
@@ -517,6 +510,9 @@ def uncached_stub(aid: str) -> dict[str, Any] | None:
         "contentCached": False,
         "fetchStatus": meta.get("fetch_status", "meta_only"),
         "lastError": meta.get("last_error", ""),
+        "content_status": "failed" if meta.get("fetch_status") == "failed" else "meta_only",
+        "error_reason": meta.get("error_reason"),
+        "updated_at": updated_at,
     }
 
 
@@ -735,7 +731,82 @@ def _download_and_compress_webp(url: str, target_path: Path) -> bool:
         return False
 
 
+def schedule_images(aid: str) -> None:
+    article = reading.load_article(aid)
+    if not article or not article.get("images_pending"):
+        return
+    with _fetch_locks_guard:
+        if aid in _image_in_flight:
+            return
+        _image_in_flight.add(aid)
+    _image_pool.submit(_localize_images, article)
+
+
+def _localize_images(article: dict) -> None:
+    aid = article["id"]
+    sources = article.get("imageSources", {})
+    cover = sources.get("cover", "")
+    inline = sources.get("inline", [])
+    directory = _images_root() / aid
+    cover_local = ""
+    cached_inline = []
+    try:
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            cover_name = hashlib.sha256(cover.encode()).hexdigest()[:12] + ".webp" if cover else ""
+            cover_future = pool.submit(_download_and_compress_webp, cover, directory / cover_name) if cover else None
+            futures = []
+            for image in inline:
+                name = hashlib.sha256(image["url"].encode()).hexdigest()[:12] + ".webp"
+                futures.append((image, name, pool.submit(_download_and_compress_webp, image["url"], directory / name)))
+            if cover_future and cover_future.result():
+                cover_local = f"/media/periodicals/{aid}/{cover_name}"
+            for image, name, future in futures:
+                if future.result():
+                    cached_inline.append({
+                        "url": image["url"], "localUrl": f"/media/periodicals/{aid}/{name}",
+                        "alt": image.get("alt", ""), "caption": image.get("caption", ""),
+                        "afterParagraphIndex": image["after_paragraph_index"],
+                    })
+        with _get_fetch_lock(aid):
+            with reading._article_lock, reading._annotate_lock:
+                current = reading.load_article(aid)
+                if not current or current.get("imageRevision") != article.get("imageRevision"):
+                    return
+                current.update({"coverImageLocal": cover_local, "inlineImages": cached_inline, "images_pending": False})
+                reading.save_article(current)
+            with _index_lock:
+                items = _load_index()
+                if aid in items:
+                    items[aid].update({"cover_image_local": cover_local or None, "inline_images": cached_inline})
+                    _save_index(items)
+    except Exception:
+        logging.exception("Could not cache images for periodical %s", aid)
+    finally:
+        with _fetch_locks_guard:
+            _image_in_flight.discard(aid)
+
+
 def fetch_and_cache_article(aid: str, dic, force: bool = False) -> dict[str, Any]:
+    with _fetch_locks_guard:
+        future = _in_flight.get(aid)
+        owner = future is None
+        if owner:
+            future = _in_flight[aid] = Future()
+    if not owner:
+        return future.result()
+    try:
+        result = _fetch_and_cache_article(aid, dic, force)
+        future.set_result(result)
+        return result
+    except BaseException as error:
+        future.set_exception(error)
+        raise
+    finally:
+        with _fetch_locks_guard:
+            _in_flight.pop(aid, None)
+
+
+def _fetch_and_cache_article(aid: str, dic, force: bool = False) -> dict[str, Any]:
     """Stage 2: on-demand fetch, clean, compress images to .webp, split/translate/annotate, and persist."""
     lock = _get_fetch_lock(aid)
     with lock:
@@ -746,6 +817,8 @@ def fetch_and_cache_article(aid: str, dic, force: bool = False) -> dict[str, Any
         if not force and meta.get("content_cached"):
             existing = reading.load_article(aid)
             if existing:
+                if existing.get("content_status") in ("raw_ready", "failed"):
+                    return existing
                 return reading.ensure_article_annotation(existing, dic)
 
         source = next((s for s in SOURCES if s["id"] == meta.get("source_id")), {})
@@ -798,7 +871,9 @@ def fetch_and_cache_article(aid: str, dic, force: bool = False) -> dict[str, Any
 
             paragraphs, removed_head = _clean_paragraphs(paragraphs, meta["title"], source)
             word_count = _count_words(paragraphs)
-            if len(paragraphs) < 3 or word_count < 100:
+            if word_count < 100:
+                if re.search(r"paywall|subscribe to (?:continue|read)|subscription required", web_html, re.I):
+                    raise RuntimeError("paywall")
                 raise RuntimeError("提取的正文内容过少，可能受到目标站点访问限制")
 
             if used_web_body:
@@ -822,71 +897,34 @@ def fetch_and_cache_article(aid: str, dic, force: bool = False) -> dict[str, Any
                 idx = min(max(0, int(img.get("after_paragraph_index", 0))), max_p)
                 filtered_inline.append({**img, "after_paragraph_index": idx})
 
-            # Download and compress cover + inline images concurrently to local .webp
-            img_dir = _images_root() / aid
-            cover_local = ""
-            cached_inline: list[dict[str, Any]] = []
-            inline_batch = filtered_inline[:8]
-            with ThreadPoolExecutor(max_workers=4) as img_pool:
-                cover_fut = (
-                    img_pool.submit(_download_and_compress_webp, cover_url, img_dir / "cover.webp")
-                    if cover_url
-                    else None
-                )
-                inline_futs = [
-                    (idx, img, f"img_{idx}.webp", img_pool.submit(_download_and_compress_webp, img["url"], img_dir / f"img_{idx}.webp"))
-                    for idx, img in enumerate(inline_batch)
-                ]
-                if cover_fut and cover_fut.result():
-                    cover_local = f"/api/periodicals/images/{aid}/cover.webp"
-                for _, img, fname, fut in inline_futs:
-                    if fut.result():
-                        cached_inline.append({
-                            "localUrl": f"/api/periodicals/images/{aid}/{fname}",
-                            "alt": img.get("alt", ""),
-                            "caption": img.get("caption", ""),
-                            "afterParagraphIndex": img["after_paragraph_index"],
-                        })
-
-            # Split, translate, and annotate using existing reading pipeline
-            from .annotate import ANNOTATION_VERSION, annotate_cues
-            from . import meanings
             from .pipeline import learner_language
-            from .settings import load_settings
-            from .translate import translate_cues
-
             full_text = "\n\n".join(paragraphs)[:reading.MAX_CHARS]
+            lang = learner_language()
             cues = reading.split_sentences(full_text)
             if not cues:
-                raise RuntimeError("未能在正文中切分出有效英文句子")
-
-            settings = load_settings()
-            lang = learner_language()
-            spent = usage.snapshot()
-            translator = translate_cues(cues, lambda _p: None, settings=settings, log=lambda _m: None, lang=lang)
-            annotate_cues(cues, dic, progress=lambda _p: None, lang=lang)
-            meanings.fill_notes(cues, lang, settings, lambda _m: None)
-            usage.since(spent)
+                raise RuntimeError("没有找到英文句子")
 
             article_data = {
                 "id": aid,
                 "title": meta["title"],
                 "created": int(time.time()),
-                "translator": translator,
-                "translatorModel": settings.model if translator != "local" else "",
-                "annotation": ANNOTATION_VERSION,
-                "lang": lang,
                 "cues": cues,
+                "paragraphs": [part for part in full_text.split("\n\n") if part],
+                "content_status": "raw_ready",
+                "lang": lang,
                 "section": "periodical",
                 "sourceName": meta["source_name"],
                 "category": meta["category"],
                 "sourceUrl": url,
                 "publishedAt": meta.get("published_at", ""),
-                "coverImageLocal": cover_local,
-                "inlineImages": cached_inline,
+                "coverImageLocal": "",
+                "inlineImages": [],
+                "imageSources": {"cover": cover_url, "inline": filtered_inline},
+                "imageRevision": str(time.time_ns()),
+                "images_pending": bool(cover_url or filtered_inline),
                 "wordCount": word_count,
             }
-            reading.save_article(article_data)
+            article_data = reading.save_article(article_data)
 
             with _index_lock:
                 items = _load_index()
@@ -894,25 +932,67 @@ def fetch_and_cache_article(aid: str, dic, force: bool = False) -> dict[str, Any
                     items[aid].pop("content_paragraphs", None)
                     items[aid].update({
                         "cover_image_url": cover_url,
-                        "cover_image_local": cover_local or None,
+                        "cover_image_local": None,
                         "content_cached": True,
                         "word_count": word_count,
-                        "inline_images": cached_inline,
+                        "inline_images": [],
                         "fetch_status": "cached",
                         "last_error": "",
+                        "error_reason": None,
                         "rss_content_html": "",
                     })
                     _save_index(items)
 
-            return reading.ensure_article_annotation(article_data, dic)
+            schedule_images(aid)
+            return article_data
         except Exception as exc:  # noqa: BLE001
+            message = str(exc).lower()
+            reason = ("timeout" if "timeout" in message or "timed out" in message else
+                      "paywall" if "http 402" in message or "paywall" in message else
+                      "empty_body" if "正文内容过少" in message or "没有找到英文句子" in message else None)
             with _index_lock:
                 items = _load_index()
                 if aid in items:
                     items[aid].update({
-                        "content_cached": False,
+                        "content_cached": reading.load_article(aid) is not None,
                         "fetch_status": "failed",
                         "last_error": str(exc),
+                        "error_reason": reason,
                     })
                     _save_index(items)
             raise
+
+
+def save_manual_content(aid: str, content: str) -> dict[str, Any]:
+    from .pipeline import learner_language
+
+    content = content.strip()
+    if not content or len(content) > reading.MAX_CHARS:
+        raise ValueError("正文为空或超过长度限制")
+    if not reading.ARTICLE_ID.fullmatch(aid) or not get_meta(aid):
+        raise LookupError("未找到该外刊文章")
+    cues = reading.split_sentences(content)
+    if not cues:
+        raise ValueError("正文没有英文句子")
+    paragraphs = [part.strip() for part in re.split(r"\n\s*\n|\r?\n", content) if part.strip()]
+    with _get_fetch_lock(aid):
+        meta = get_meta(aid)
+        if not meta:
+            raise LookupError("未找到该外刊文章")
+        if reading.load_article(aid):
+            raise ValueError("这篇文章已有正文")
+        article = {
+            "id": aid, "title": meta["title"], "created": int(time.time()), "section": "periodical",
+            "sourceName": meta["source_name"], "sourceUrl": meta["source_url"],
+            "publishedAt": meta.get("published_at", ""), "paragraphs": paragraphs,
+            "category": meta["category"], "content_status": "raw_ready", "cues": cues,
+            "lang": learner_language(),
+        }
+        article = reading.save_article(article)
+        with _index_lock:
+            items = _load_index()
+            if aid in items:
+                items[aid].update({"content_cached": True, "fetch_status": "cached",
+                                   "last_error": "", "error_reason": None})
+                _save_index(items)
+        return article

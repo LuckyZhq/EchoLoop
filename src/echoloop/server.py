@@ -13,6 +13,7 @@ import time
 import uuid
 import webbrowser
 import zipfile
+from datetime import datetime
 from pathlib import Path
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,7 +22,7 @@ from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlencode, urlpars
 from .config import HOST, LIBRARY_DIR, PORT, STATIC_DIR
 from .dictionary import Dictionary
 from .pipeline import Pipeline, ensure_annotation, list_library
-from . import asr, backup, book_importer, classics, goals, graded, i18n, keep, languages, periodicals, placement, plan, reading, review, network, speaking, tts, usage, wordbook, words, writing
+from . import asr, backup, book_importer, classics, goals, i18n, keep, languages, periodicals, placement, plan, reading, review, network, search, speaking, tts, usage, wordbook, words, writing
 from .settings import load_settings, save_settings, settings_for_engine, settings_from
 
 _vocab_lock = words._lock  # held while a deleted video's sentences are kept for its words
@@ -80,6 +81,30 @@ def touch_recent(vid: str, t: float) -> None:
         save_json(RECENT_PATH, items[:10])
 
 
+def library_with_recent() -> list[dict]:
+    """Return library videos ordered with most recently watched first, then newest imports."""
+    recent_rank = {
+        r.get("videoId"): (idx, r)
+        for idx, r in enumerate(load_recent())
+        if isinstance(r, dict) and r.get("videoId")
+    }
+    enriched = []
+    for item in list_library():
+        hit = recent_rank.get(item.get("id"))
+        if hit is not None:
+            idx, rec = hit
+            watched_at = float(rec.get("at") or 0)
+            watched_time = float(rec.get("time") or 0)
+            sort_key = (0, -watched_at, idx, -float(item.get("created") or 0))
+        else:
+            watched_at = 0.0
+            watched_time = 0.0
+            sort_key = (1, 0.0, 0, -float(item.get("created") or 0))
+        enriched.append((sort_key, {**item, "lastWatchedAt": watched_at, "lastWatchedTime": watched_time}))
+    enriched.sort(key=lambda pair: pair[0])
+    return [pair[1] for pair in enriched]
+
+
 def list_mistakes() -> list[dict]:
     """Every dictated sentence whose latest score is below the pass mark, across the library — including
     sentences kept from deleted videos. Each has a `clip` to hear it: {src, start, end}, or None."""
@@ -115,24 +140,95 @@ def list_mistakes() -> list[dict]:
 
 
 def vocab_with_sources() -> list[dict]:
-    """The word ledger (我的生词), each word with where to hear its sentence and whether its video is still there."""
-    items, cache = load_vocab(), {}
+    """The word ledger (我的生词), each word with where to hear its sentence and whether its source is still there."""
+    items, cache, article_cache, book_cache = load_vocab(), {}, {}, {}
     for v in items:
         vid = v.get("videoId")
         if vid:
-            v["videoGone"] = not (SAFE_ID.match(vid) and (LIBRARY_DIR / vid / "data.json").is_file())
+            video_ok = bool(SAFE_ID.match(vid) and (LIBRARY_DIR / vid / "data.json").is_file())
+            v["videoGone"] = not video_ok
             v["clip"] = review._clip(v, LIBRARY_DIR, cache)
+            if video_ok:
+                if vid not in cache:
+                    cache[vid] = _read_json(LIBRARY_DIR / vid / "data.json", None)
+                vdata = cache.get(vid)
+                if isinstance(vdata, dict):
+                    v["sourceTitle"] = vdata.get("title") or vid
+                    v["sourceKind"] = "video"
+        aid = v.get("articleId")
+        if aid:
+            if aid not in article_cache:
+                article_cache[aid] = reading.load_article(aid)
+            adata = article_cache[aid]
+            if adata:
+                v["articleGone"] = False
+                v["sourceKind"] = "article"
+                chap_title = (adata.get("title") or "").strip()
+                if adata.get("section") == "classic" and adata.get("bookId"):
+                    bid = adata["bookId"]
+                    if bid not in book_cache:
+                        book_cache[bid] = classics.classic_book_info(bid)
+                    binfo = book_cache[bid]
+                    book_title = (binfo.get("title") or binfo.get("originalTitle") or "").strip() if binfo else ""
+                    if book_title and chap_title:
+                        v["sourceTitle"] = f"《{book_title}》· {chap_title}"
+                    elif book_title:
+                        v["sourceTitle"] = f"《{book_title}》"
+                    else:
+                        v["sourceTitle"] = chap_title or aid
+                else:
+                    v["sourceTitle"] = chap_title or aid
+            else:
+                v["articleGone"] = True
     return items
 
 
 def sentences_with_media() -> list[dict]:
-    """句子收藏, each video sentence with the media file to hear it from (while the video is still there)."""
-    out = []
+    """句子收藏, each video sentence with the media file to hear it from and source status/title."""
+    out, video_cache, article_cache, book_cache = [], {}, {}, {}
     for s in words.load_sentences():
         vid = s.get("videoId") or ""
-        data = _read_json(LIBRARY_DIR / vid / "data.json", None) if SAFE_ID.match(vid) else None
-        media = data.get("video") if data and data.get("video") and (LIBRARY_DIR / vid / data["video"]).is_file() else ""
-        out.append({**s, "media": f"/media/{vid}/{media}" if media else ""})
+        aid = s.get("articleId") or ""
+        vdata = None
+        if vid:
+            if SAFE_ID.match(vid):
+                if vid not in video_cache:
+                    f = LIBRARY_DIR / vid / "data.json"
+                    video_cache[vid] = _read_json(f, None) if f.is_file() else None
+                vdata = video_cache[vid]
+        adata = None
+        if aid:
+            if aid not in article_cache:
+                article_cache[aid] = reading.load_article(aid)
+            adata = article_cache[aid]
+        media = vdata.get("video") if vdata and vdata.get("video") and (LIBRARY_DIR / vid / vdata["video"]).is_file() else ""
+        source_title = (s.get("title") or "").strip()
+        if not source_title:
+            if vdata:
+                source_title = (vdata.get("title") or "").strip() or vid
+            elif adata:
+                chap_title = (adata.get("title") or "").strip()
+                if adata.get("section") == "classic" and adata.get("bookId"):
+                    bid = adata["bookId"]
+                    if bid not in book_cache:
+                        book_cache[bid] = classics.classic_book_info(bid)
+                    binfo = book_cache[bid]
+                    book_title = (binfo.get("title") or binfo.get("originalTitle") or "").strip() if binfo else ""
+                    if book_title and chap_title:
+                        source_title = f"《{book_title}》· {chap_title}"
+                    elif book_title:
+                        source_title = f"《{book_title}》"
+                    else:
+                        source_title = chap_title or aid
+                else:
+                    source_title = chap_title or aid
+        out.append({
+            **s,
+            "media": f"/media/{vid}/{media}" if media else "",
+            "videoGone": bool(vid and not vdata),
+            "articleGone": bool(aid and not adata),
+            "sourceTitle": source_title,
+        })
     return out
 
 
@@ -250,14 +346,14 @@ def dictated_counts() -> tuple[int, int]:
 
 
 # Only this computer may change these (a phone in LAN mode can study, not read API keys or stop the server).
-LOCAL_ONLY = ("/api/settings", "/api/usage", "/api/asr", "/api/network", "/api/backup", "/api/shutdown", "/api/restart")
+LOCAL_ONLY = ("/api/settings", "/api/usage", "/api/asr", "/api/network", "/api/backup", "/api/shutdown", "/api/restart", "/api/metadata-services/health")
 
 # API responses whose Chinese is content (subtitles, meanings, saved words): shown in the translation
 # language. Everything else is interface text and follows the interface language.
-CONTENT_PATHS = ("/api/video/", "/api/reading", "/api/classics", "/api/periodicals", "/api/lookup", "/api/vocab", "/api/sentences", "/api/mistakes", "/api/dictation/",
+CONTENT_PATHS = ("/api/video/", "/api/reading", "/api/classics", "/api/periodicals", "/api/lookup", "/api/vocab", "/api/sentences", "/api/search", "/api/mistakes", "/api/dictation/",
                  "/api/library", "/api/home", "/api/sidebar", "/api/review", "/api/placement/check",
                  "/api/placement/result", "/api/profile", "/api/wordbook", "/api/speaking", "/api/writing",
-                 "/api/sentence/analyze")
+                 "/api/output/", "/api/sentence/analyze")
 UI_KEYS = {"error", "preview", "stageLabel", "log", "bookTitle", "bookDesc", "bookLevel"}  # interface text inside content responses
 
 
@@ -345,6 +441,122 @@ def home_stats() -> dict:
     }
 
 
+def _resume_book_chapter(chapters: list[dict], prog: dict, last_read_id: str | None) -> dict | None:
+    if not chapters:
+        return None
+    visible = [c for c in chapters if c.get("section") != "hidden"]
+    if not visible:
+        return None
+    body_chs = [c for c in visible if (c.get("section") or "body") == "body"]
+    completed_set = set(prog.get("completed_chapters") or [])
+    if prog.get("updated_at") and isinstance(prog.get("last_chapter_index"), int) and prog["last_chapter_index"] > 0:
+        idx = prog["last_chapter_index"]
+        current = next((c for c in chapters if c["chapterIndex"] == idx), None)
+        if current and current.get("section") != "hidden" and idx not in completed_set and not current.get("completedAt"):
+            return current
+        return (
+            next((c for c in body_chs if c["chapterIndex"] not in completed_set and not c.get("completedAt")), None)
+            or next((c for c in visible if c["chapterIndex"] not in completed_set and not c.get("completedAt")), None)
+            or (current if current and current.get("section") != "hidden" else (body_chs[0] if body_chs else visible[-1]))
+        )
+    if last_read_id:
+        for i, c in enumerate(chapters):
+            if c.get("articleId") == last_read_id:
+                if c.get("section") == "hidden" or c.get("completedAt"):
+                    return (
+                        next((x for x in chapters[i + 1:] if x.get("section") != "hidden" and not x.get("completedAt")), None)
+                        or next((x for x in body_chs if not x.get("completedAt")), None)
+                        or next((x for x in visible if not x.get("completedAt")), body_chs[0] if body_chs else visible[0])
+                    )
+                return c
+    last_read = max((c for c in visible if c.get("readAt")), key=lambda c: c["readAt"], default=None)
+    if last_read:
+        if last_read.get("completedAt"):
+            return next((x for x in visible if not x.get("completedAt")), last_read)
+        return last_read
+    return None
+
+
+def home_recent() -> dict:
+    """Most recently watched video and most recently read book/article for the home dashboard."""
+    from .media import local_thumbnail
+
+    video = None
+    for r in load_recent():
+        vid = r.get("videoId", "")
+        if not SAFE_ID.match(vid):
+            continue
+        data = _read_json(LIBRARY_DIR / vid / "data.json", None)
+        if not data:
+            continue
+        thumb = local_thumbnail(LIBRARY_DIR / vid)
+        t = round(float(r.get("time") or 0), 1)
+        duration = round(float(data.get("duration") or 0), 1)
+        percent = min(100, round(t / duration * 100)) if duration > 0 else 0
+        video = {
+            "id": vid,
+            "title": data.get("title") or vid,
+            "thumb": f"/media/{quote(vid)}/{quote(thumb.name)}" if thumb else "",
+            "time": t,
+            "duration": duration,
+            "percent": percent,
+            "href": f"/player/{quote(vid)}?t={int(t)}",
+        }
+        break
+
+    reading_item = None
+    best_ts = 0.0
+    for book in classics.overview(summary=False):
+        chapters = book.get("chapters") or []
+        prog = classics.book_progress(book["id"], chapters=chapters) or {}
+        ts = classics.book_last_read_at(book, progress=prog, chapters=chapters)
+        if ts <= best_ts:
+            continue
+        target_ch = _resume_book_chapter(chapters, prog, book.get("lastReadChapterId"))
+        total = book.get("bodyChapters") or book.get("totalChapters") or len(chapters) or 0
+        completed = book.get("completedBodyChapters") if "completedBodyChapters" in book else (book.get("completedChapters") or 0)
+        percent = min(100, round(completed / total * 100)) if total > 0 else 0
+        href = f"/reading/{quote(target_ch['articleId'])}" if target_ch and target_ch.get("articleId") else f"/reading?tab=classics&book={quote(book['id'])}"
+        best_ts = ts
+        reading_item = {
+            "kind": "book",
+            "id": book["id"],
+            "title": book.get("zhTitle") or book.get("title") or "",
+            "originalTitle": book.get("title") or "",
+            "author": book.get("author") or "",
+            "cover": book.get("cover") or "",
+            "accentColor": book.get("accentColor") or "#a7b6a6",
+            "chapterTitle": ((target_ch.get("displayTitle") or target_ch.get("title") or "") if target_ch else ""),
+            "completedChapters": completed,
+            "totalChapters": total,
+            "percent": percent,
+            "href": href,
+        }
+
+    for a in reading.list_articles(include_managed=False):
+        ts = float(a.get("readAt") or 0)
+        if ts <= best_ts:
+            continue
+        adata = reading.load_article(a["id"]) or {}
+        best_ts = ts
+        reading_item = {
+            "kind": "article",
+            "id": a["id"],
+            "title": a.get("title") or "未命名文章",
+            "author": adata.get("author") or adata.get("sourceName") or "",
+            "cover": adata.get("coverImageLocal") or adata.get("coverImageUrl") or "",
+            "accentColor": "#a7b6a6",
+            "chapterTitle": "",
+            "wordCount": a.get("wordCount") or 0,
+            "completed": bool(a.get("completedAt")),
+            "section": a.get("section") or "custom",
+            "percent": 100 if a.get("completedAt") else 0,
+            "href": f"/reading/{quote(a['id'])}",
+        }
+
+    return {"video": video, "reading": reading_item}
+
+
 def srt_time(t: float) -> str:
     ms = int(round(t * 1000))
     h, ms = divmod(ms, 3600_000)
@@ -361,7 +573,6 @@ class App:
             say("单词记录已合并：", str(merged["words"]), "个词，其中", str(merged["known"]), "个已掌握")
         asr.migrate_keys()  # once: keys typed into the old recognition form join the one provider list
         wordbook.attach(self.dic)
-        periodicals.cleanup_legacy_graded()
         self.pipeline = Pipeline(self.dic)
 
 
@@ -384,6 +595,50 @@ def make_handler(app: App):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
+
+        def _stream(self, initial, snapshot, finished, timeout=None, fingerprint=None):
+            lang = i18n.load(self.headers.get("Accept-Language"))
+            path = urlparse(self.path).path.removesuffix("/stream")
+            started = last_sent = time.monotonic()
+            previous = None
+            current = initial
+            try:
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "keep-alive")
+                self.send_header("X-Accel-Buffering", "no")
+                self.end_headers()
+                self.close_connection = True
+                while True:
+                    if current is None:
+                        self.wfile.write(b"event: unavailable\ndata: {}\n\n")
+                        self.wfile.flush()
+                        break
+                    encoded = json.dumps(current, ensure_ascii=False, sort_keys=True)
+                    state_key = (encoded, fingerprint() if fingerprint else None)
+                    if state_key != previous:
+                        localized = localize(current, path, lang) if lang["ui"] != "zh-CN" or lang["zh"] != "zh-CN" else current
+                        payload = json.dumps(localized, ensure_ascii=False)
+                        self.wfile.write(f"event: update\ndata: {payload}\n\n".encode("utf-8"))
+                        self.wfile.flush()
+                        previous = state_key
+                        last_sent = time.monotonic()
+                    if finished(current):
+                        break
+                    now = time.monotonic()
+                    if timeout is not None and now - started >= timeout:
+                        self.wfile.write(b'event: timeout\ndata: {"error":"timeout"}\n\n')
+                        self.wfile.flush()
+                        break
+                    if now - last_sent >= 15:
+                        self.wfile.write(b": ping\n\n")
+                        self.wfile.flush()
+                        last_sent = now
+                    time.sleep(0.5)
+                    current = snapshot()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                self.close_connection = True
 
         def _body(self) -> dict:
             n = int(self.headers.get("Content-Length") or 0)
@@ -455,7 +710,13 @@ def make_handler(app: App):
         def _file(self, path, ctype=None, download_name=None):
             if not path.exists() or not path.is_file():
                 return self._json({"error": "not found"}, 404)
-            if path.suffix in (".html", ".js") and STATIC_DIR.resolve() in path.resolve().parents:
+            if STATIC_DIR.resolve() in path.resolve().parents:
+                ctype = ctype or {
+                    ".js": "application/javascript; charset=utf-8",
+                    ".mjs": "application/javascript; charset=utf-8",
+                    ".css": "text/css; charset=utf-8",
+                }.get(path.suffix.lower())
+            if path.suffix.lower() in (".html", ".js", ".mjs") and STATIC_DIR.resolve() in path.resolve().parents:
                 # pages and scripts in the interface language; never cached, so a language switch shows at once
                 body = i18n.page(path, i18n.load(self.headers.get("Accept-Language"))["ui"])
                 self.send_response(200)
@@ -535,8 +796,12 @@ def make_handler(app: App):
                 return self._file(STATIC_DIR / "reading.html", "text/html; charset=utf-8")
             if p.startswith("/reading/"):
                 return self._file(STATIC_DIR / "article.html", "text/html; charset=utf-8")
+            if p == "/knowledge":
+                return self._file(STATIC_DIR / "knowledge.html", "text/html; charset=utf-8")
             if p == "/api/home":
                 return self._json(home_stats())
+            if p == "/api/home/recent":
+                return self._json(home_recent())
             if p == "/api/version":  # "local": only this computer can restart the server
                 return self._json({**version_info(), "local": self._local_request()})
             if p == "/api/language":
@@ -545,18 +810,31 @@ def make_handler(app: App):
                 from . import storage
 
                 return self._json(storage.overview())
+            if p == "/api/search":
+                return self._json(search.search_all((q.get("q") or [""])[0],
+                                                    (q.get("scope") or ["all"])[0],
+                                                    (q.get("limit") or ["30"])[0]))
             if p == "/api/reading":
                 return self._json(reading.list_articles(include_managed=False))
+            if p == "/api/metadata-services/health":
+                from . import book_catalog
+
+                return self._json(book_catalog.check_health())
             if p == "/api/classics":
                 return self._json(classics.overview(summary=q.get("summary") == ["1"]))
+            if p.startswith("/api/classics/") and p.endswith("/progress"):
+                book_id = p[len("/api/classics/"):-len("/progress")]
+                progress = classics.book_progress(book_id)
+                return self._json(progress) if progress is not None else self._json({"error": "not found"}, 404)
             if p.startswith("/api/classics/") and p.endswith("/chapters"):
                 book_id = p[len("/api/classics/"):-len("/chapters")]
                 chapters = classics.book_chapters(book_id)
                 return self._json(chapters) if chapters is not None else self._json({"error": "not found"}, 404)
             if p == "/api/periodicals":
                 return self._json(periodicals.overview())
-            if p.startswith("/api/periodicals/images/"):
-                parts = p.removeprefix("/api/periodicals/images/").split("/", 1)
+            if p.startswith(("/api/periodicals/images/", "/media/periodicals/")):
+                prefix = "/media/periodicals/" if p.startswith("/media/periodicals/") else "/api/periodicals/images/"
+                parts = p.removeprefix(prefix).split("/", 1)
                 path = periodicals.image_file_path(parts[0], parts[1]) if len(parts) == 2 else None
                 if not path:
                     return self._json({"error": "not found"}, 404)
@@ -568,9 +846,6 @@ def make_handler(app: App):
                 self.end_headers()
                 self.wfile.write(data_bytes)
                 return None
-            if p == "/api/graded":
-                return self._json({**graded.overview(i18n.load()["native"]),
-                                   "track": placement.load_profile().get("track", placement.DEFAULT_TRACK)})
             if p == "/api/tts/status":
                 return self._json(tts.status())
             if p == "/speaking":
@@ -587,6 +862,18 @@ def make_handler(app: App):
             if p.startswith("/api/speaking/rec/"):
                 path = speaking.recording_path(p.rsplit("/", 1)[1])
                 return self._file(path) if path else self._json({"error": "not found"}, 404)
+            if p == "/api/output/targets":
+                from . import output_loop
+
+                try:
+                    limit_words = int((q.get("limitWords") or ["5"])[0])
+                except ValueError:
+                    limit_words = 5
+                try:
+                    limit_sentences = int((q.get("limitSentences") or ["2"])[0])
+                except ValueError:
+                    limit_sentences = 2
+                return self._json(output_loop.recommend_targets(load_vocab(), words.load_sentences(), limit_words, limit_sentences))
             if p == "/api/writing":
                 return self._json({"tasks": writing.tasks(), "history": writing.history(), "hasApi": api_ready(),
                                    "minWords": writing.MIN_WORDS,
@@ -635,15 +922,76 @@ def make_handler(app: App):
                 self.end_headers()
                 self.wfile.write(audio)
                 return None
+            if p.startswith("/api/reading/") and p.endswith("/summary"):
+                summary = reading.article_summary(p.split("/")[3])
+                return self._json(summary) if summary is not None else self._json({"error": "not found"}, 404)
+            if p.startswith("/api/reading/") and p.endswith("/stream"):
+                aid = p[len("/api/reading/"):-len("/stream")]
+
+                def reading_snapshot():
+                    article = reading.load_article(aid)
+                    if not article:
+                        return None
+                    return {
+                        "id": aid,
+                        "content_status": article.get("content_status") or ("enriched" if article.get("cues") else "meta_only"),
+                        "images_pending": bool(article.get("images_pending")),
+                        "error_reason": article.get("error_reason"),
+                        "updated_at": article.get("updated_at"),
+                    }
+
+                initial = reading_snapshot()
+                if initial is None:
+                    return self._json({"error": "not found"}, 404)
+                return self._stream(
+                    initial, reading_snapshot,
+                    lambda state: state["content_status"] == "failed"
+                    or (state["content_status"] == "enriched" and not state["images_pending"]),
+                    timeout=120,
+                )
+            if p.startswith("/api/reading/") and p.endswith("/highlights"):
+                parts = [seg for seg in p.split("/") if seg]
+                if len(parts) != 4:
+                    return self._json({"error": "not found"}, 404)
+                aid = parts[2]
+                if not reading.load_article(aid):
+                    return self._json({"error": "not found"}, 404)
+                return self._json(reading.load_highlights(aid))
             if p.startswith("/api/reading/"):
                 aid = p.rsplit("/", 1)[1]
                 data = reading.load_article(aid)
                 if not data:
                     stub = periodicals.uncached_stub(aid)
                     if stub:
-                        return self._json(stub)
+                        return self._json(reading.as_reading_unit(stub))
                     return self._json({"error": "not found"}, 404)
-                return self._json(reading.ensure_article_annotation(data, app.dic))
+                if data.get("section") == "periodical" and data.get("images_pending"):
+                    periodicals.schedule_images(aid)
+                if data.get("section") in ("classic", "periodical") and (
+                    data.get("content_status") == "raw_ready" or
+                    (data.get("section") == "classic" and "content_status" not in data and not data.get("translator"))
+                ):
+                    reading.schedule_enrichment(aid, app.dic)
+                    unit = reading.as_reading_unit({**data, "content_status": "raw_ready"})
+                elif data.get("section") in ("classic", "periodical") and data.get("content_status") == "failed":
+                    unit = reading.as_reading_unit(data)
+                else:
+                    unit = reading.as_reading_unit(reading.ensure_article_annotation(data, app.dic))
+                if data.get("section") == "classic" and data.get("bookId"):
+                    classic_book = classics.classic_book_info(data["bookId"])
+                    chapter_meta = classics.classic_chapter_meta(data["bookId"], data.get("chapterIndex"))
+                    if classic_book is not None:
+                        if chapter_meta:
+                            classic_book = {**classic_book, **chapter_meta}
+                        unit["classicBook"] = classic_book
+                    if chapter_meta:
+                        unit["chapterSection"] = chapter_meta["section"]
+                        unit["bodyIndex"] = chapter_meta["bodyIndex"]
+                        unit["displayTitle"] = chapter_meta["displayTitle"]
+                        unit["pageStart"] = chapter_meta["pageStart"]
+                        unit["pageEnd"] = chapter_meta["pageEnd"]
+                        unit["pageSource"] = chapter_meta["pageSource"]
+                return self._json(unit)
             if p.startswith("/player/"):
                 return self._file(STATIC_DIR / "player.html", "text/html; charset=utf-8")
             if p.rstrip("/") in MOVED:
@@ -670,7 +1018,11 @@ def make_handler(app: App):
             if p == "/api/wordbook":
                 return self._json(wordbook_overview(app.dic, i18n.load()["native"]))
             if p == "/api/plan":
-                return self._json(plan.daily_plan(placement.load_profile(), load_vocab(), dictated_counts()[1]))
+                try:
+                    days = max(1, min(365, int((q.get("days") or ["30"])[0])))
+                except ValueError:
+                    days = 30
+                return self._json(plan.daily_plan(placement.load_profile(), load_vocab(), dictated_counts()[1], days=days))
             if p == "/mistakes":
                 return self._file(STATIC_DIR / "mistakes.html", "text/html; charset=utf-8")
             if p == "/api/mistakes":
@@ -695,7 +1047,15 @@ def make_handler(app: App):
                     return self._json({"error": "forbidden"}, 403)
                 return self._file(target)
             if p == "/api/library":
-                return self._json(list_library())
+                return self._json(library_with_recent())
+            if p == "/api/connected-speech/pedagogy":
+                from .connected_speech.pedagogy_zh import pedagogy
+
+                return self._json(pedagogy())
+            if p == "/api/connected-speech/knowledge":
+                from .connected_speech.knowledge_data import get_knowledge_payload
+
+                return self._json(get_knowledge_payload())
             if p == "/api/settings":
                 if not self._local_request():
                     return self._json({"error": "请从本机页面打开设置。"}, 403)
@@ -709,10 +1069,11 @@ def make_handler(app: App):
                 if not data:
                     return self._json({"error": "not found"}, 404)
                 from .media import local_thumbnail
+                from .pipeline import infer_translation_meta
 
                 data = ensure_annotation(LIBRARY_DIR / vid, data, app.dic)
                 thumb = local_thumbnail(LIBRARY_DIR / vid)
-                return self._json({**data, "poster": f"/media/{vid}/{thumb.name}" if thumb else ""})
+                return self._json({**data, **infer_translation_meta(data), "poster": f"/media/{vid}/{thumb.name}" if thumb else ""})
             if p.startswith("/api/dictation/"):
                 vid = p.rsplit("/", 1)[1]
                 if not SAFE_ID.match(vid):
@@ -727,6 +1088,20 @@ def make_handler(app: App):
                 parts = p.split("/")
                 path = keep.audio_path(parts[2], parts[3]) if len(parts) == 4 and SAFE_ID.match(parts[2]) else None
                 return self._file(path, "audio/mp4") if path else self._json({"error": "not found"}, 404)
+            if p.startswith("/api/jobs/") and p.endswith("/stream"):
+                job_id = p[len("/api/jobs/"):-len("/stream")]
+
+                def job_snapshot():
+                    job = app.pipeline.jobs.get(job_id)
+                    return job.to_json() if job else None
+
+                initial = job_snapshot()
+                if initial is None:
+                    return self._json({"error": "not found"}, 404)
+                return self._stream(
+                    initial, job_snapshot, lambda state: state["stage"] in ("done", "error"),
+                    fingerprint=lambda: len(app.pipeline.jobs[job_id].log) if job_id in app.pipeline.jobs else None,
+                )
             if p.startswith("/api/jobs/"):
                 job = app.pipeline.jobs.get(p.rsplit("/", 1)[1])
                 return self._json(job.to_json()) if job else self._json({"error": "not found"}, 404)
@@ -849,39 +1224,92 @@ def make_handler(app: App):
                     return self._json({"error": f"语音识别失败：{error}"}, 500)
                 return self._json({**result, "rec": path.name,
                                    "stats": speaking.delivery(result["words"], result["duration"])})
-            settings_routes = ("/api/settings", "/api/settings/test", "/api/settings/models")
+            settings_routes = ("/api/settings", "/api/settings/test", "/api/settings/models", "/api/settings/proxy")
             body = self._body()
+            if p in ("/api/connected-speech/annotate", "/api/connected-speech/annotate-batch"):
+                from . import storage
+                from .connected_speech.predictor import annotate
+
+                current = load_settings()
+                accent = body.get("accent", body.get("csAccent", current.cs_accent))
+                style = body.get("style", body.get("csStyle", current.cs_style))
+                display_mode = body.get("display_mode", body.get("csDisplay", current.cs_display))
+                if not isinstance(accent, str) or accent not in ("en-US", "en-GB"):
+                    return self._json({"error": "accent must be en-US or en-GB"}, 400)
+                if not isinstance(style, str) or style not in ("careful", "natural", "casual"):
+                    return self._json({"error": "style must be careful, natural, or casual"}, 400)
+                if not isinstance(display_mode, str) or display_mode not in ("learner", "ipa"):
+                    return self._json({"error": "display_mode must be learner or ipa"}, 400)
+                texts = [body.get("text")] if p.endswith("/annotate") else body.get("sentences")
+                if p.endswith("/annotate") and not isinstance(texts[0], str):
+                    return self._json({"error": "请提交一句英文原文。"}, 400)
+                if not isinstance(texts, list) or len(texts) > 100 or any(not isinstance(text, str) or len(text) > 4000 for text in texts):
+                    return self._json({"error": "句子列表无效，最多可批量提交 100 句。"}, 400)
+
+                revision = storage.connected_speech_cache_revision()
+
+                def cached_annotation(text):
+                    key = storage.connected_speech_cache_key(text, accent, style, display_mode)
+                    cached = storage.get_connected_speech_cache(key)
+                    if (isinstance(cached, dict) and cached.get("_engine_revision") == revision
+                            and isinstance(cached.get("annotation"), dict)):
+                        return cached["annotation"]
+                    result = annotate(text, accent=accent, style=style, display_mode=display_mode)
+                    storage.put_connected_speech_cache(key, {"_engine_revision": revision, "annotation": result})
+                    return result
+
+                try:
+                    results = [cached_annotation(text) for text in texts]
+                except FileNotFoundError as error:
+                    return self._json({"error": str(error)}, 503)
+                except ValueError as error:
+                    return self._json({"error": str(error)}, 400)
+                return self._json(results[0] if p.endswith("/annotate") else {"results": results})
             if p == "/api/sentence/analyze":
                 from . import sentence
 
-                vid, aid, index = body.get("videoId"), body.get("articleId"), body.get("index")
-                if (("videoId" in body) == ("articleId" in body)
-                        or type(index) is not int or index < 0):
-                    return self._json({"error": "请选择一个视频或文章，并提供有效的句子序号。"}, 400)
-                if "articleId" in body:
-                    if not isinstance(aid, str) or not reading.ARTICLE_ID.fullmatch(aid):
-                        return self._json({"error": "无效的文章 ID。"}, 400)
-                    data = reading.load_article(aid)
-                    if data is None:
-                        return self._json({"error": "找不到这篇文章。"}, 404)
-                    data = reading.ensure_article_annotation(data, app.dic)
-                    directory = reading.article_path(aid).parent
+                vid, aid, sid, index = body.get("videoId"), body.get("articleId"), body.get("sentenceId"), body.get("index")
+                modes = [k for k in ("videoId", "articleId", "sentenceId") if k in body]
+                if len(modes) != 1:
+                    return self._json({"error": "请选择一个视频、文章或金句。"}, 400)
+                if "sentenceId" in body:
+                    if not isinstance(sid, str) or not sid.strip():
+                        return self._json({"error": "无效的金句 ID。"}, 400)
+                    saved_sent = next((s for s in words.load_sentences() if s.get("id") == sid), None)
+                    if not saved_sent:
+                        return self._json({"error": "找不到这条金句。"}, 404)
+                    cue = {"text": saved_sent.get("text") or "", "zh": saved_sent.get("zh") or ""}
+                    if not str(cue["text"]).strip():
+                        return self._json({"error": "这条金句没有原文。"}, 400)
+                    directory = LIBRARY_DIR / "_sentence_lessons"
+                    directory.mkdir(parents=True, exist_ok=True)
                 else:
-                    if not isinstance(vid, str) or not SAFE_ID.fullmatch(vid):
-                        return self._json({"error": "无效的视频或字幕序号。"}, 400)
-                    data = self._video_data(vid)
-                    if index >= len((data or {}).get("cues") or []):
-                        return self._json({"error": "找不到这句字幕。"}, 404)
-                    directory = LIBRARY_DIR / vid
-                    data = ensure_annotation(directory, data, app.dic)
-                cues = (data or {}).get("cues") or []
-                if index >= len(cues):
-                    return self._json({"error": "找不到这句话。" if aid else "找不到这句字幕。"}, 404)
-                cue = cues[index]
-                if not str(cue.get("text") or "").strip():
-                    return self._json({"error": "这句话没有原文。" if aid else "这句字幕没有原文。"}, 400)
-                if "text" in body and body["text"] != cue["text"]:
-                    return self._json({"error": "文章已更新，请刷新页面。" if aid else "字幕已更新，请刷新播放器。"}, 409)
+                    if type(index) is not int or index < 0:
+                        return self._json({"error": "请选择一个视频或文章，并提供有效的句子序号。"}, 400)
+                    if "articleId" in body:
+                        if not isinstance(aid, str) or not reading.ARTICLE_ID.fullmatch(aid):
+                            return self._json({"error": "无效的文章 ID。"}, 400)
+                        data = reading.load_article(aid)
+                        if data is None:
+                            return self._json({"error": "找不到这篇文章。"}, 404)
+                        data = reading.ensure_article_annotation(data, app.dic)
+                        directory = reading.article_path(aid).parent
+                    else:
+                        if not isinstance(vid, str) or not SAFE_ID.fullmatch(vid):
+                            return self._json({"error": "无效的视频或字幕序号。"}, 400)
+                        data = self._video_data(vid)
+                        if index >= len((data or {}).get("cues") or []):
+                            return self._json({"error": "找不到这句字幕。"}, 404)
+                        directory = LIBRARY_DIR / vid
+                        data = ensure_annotation(directory, data, app.dic)
+                    cues = (data or {}).get("cues") or []
+                    if index >= len(cues):
+                        return self._json({"error": "找不到这句话。" if aid else "找不到这句字幕。"}, 404)
+                    cue = cues[index]
+                    if not str(cue.get("text") or "").strip():
+                        return self._json({"error": "这句话没有原文。" if aid else "这句字幕没有原文。"}, 400)
+                    if "text" in body and body["text"] != cue["text"]:
+                        return self._json({"error": "文章已更新，请刷新页面。" if aid else "字幕已更新，请刷新播放器。"}, 409)
                 engine = body.get("engine")
                 if engine is not None and engine not in ("local", "api"):
                     return self._json({"error": "无效的解析引擎。"}, 400)
@@ -906,6 +1334,10 @@ def make_handler(app: App):
                 try:
                     if p == "/api/settings":
                         return self._json(save_settings(body).public())
+                    if p == "/api/settings/proxy":
+                        from .settings import save_proxy
+
+                        return self._json(save_proxy(body.get("proxy", "")).public())
                     from .translate import list_models, translate_batch
 
                     discover = p == "/api/settings/models"
@@ -927,7 +1359,7 @@ def make_handler(app: App):
                 job = app.pipeline.submit(url, str(body.get("quality") or "720"), bool(body.get("overwrite")))
                 return self._json(job.to_json())
             if p == "/api/language":
-                i18n.save(body)
+                i18n.save(body, confirmed=True)
                 return self._json(i18n.public())
             if p == "/api/shutdown":  # `echoloop --stop` on every system
                 self._json({"ok": True})
@@ -951,6 +1383,71 @@ def make_handler(app: App):
                     return self._json({"error": "bad request"}, 400)
                 result = classics.open_chapter(app.pipeline, book_id, chapter_index)
                 return self._json(result, 404 if "error" in result else 200)
+            if p.startswith("/api/classics/") and (p.endswith("/metadata/refresh") or p.endswith("/metadata/search") or p.endswith("/metadata/apply")):
+                action = p.rsplit("/", 1)[-1]
+                book_id = p[len("/api/classics/"):-len(f"/metadata/{action}")]
+                from . import book_catalog
+                manifest = book_importer.load_manifest(book_id)
+                if manifest is None:
+                    if any(item["id"] == book_id for item in classics.BOOKS):
+                        return self._json({"error": "内置经典节选不支持外部元信息刷新。"}, 400)
+                    return self._json({"error": "not found"}, 404)
+                if action == "search":
+                    query = str(body.get("query") or manifest.get("title") or "").strip()
+                    return self._json(book_catalog.search_candidates_by_title(query, language=manifest.get("language") or "", bypass_cache=True))
+                if action == "apply":
+                    result = book_catalog.apply_candidate_metadata(book_id, body.get("candidate"))
+                    return self._json(result, 400 if result is None else 200)
+                result = book_catalog.refresh_book_metadata(book_id)
+                return self._json(result, 404 if result is None else 200)
+            if p.startswith("/api/classics/") and p.endswith("/structure"):
+                book_id = p[len("/api/classics/"):-len("/structure")]
+                manifest = book_importer.load_manifest(book_id)
+                if manifest is None:
+                    if any(item["id"] == book_id for item in classics.BOOKS):
+                        return self._json({"error": "内置经典节选不支持修改目录与页码配置。"}, 400)
+                    return self._json({"error": "not found"}, 404)
+                try:
+                    updated = book_importer.update_book_structure(book_id, body)
+                except ValueError as err:
+                    return self._json({"error": str(err)}, 400)
+                if updated is None:
+                    return self._json({"error": "not found"}, 404)
+                chapters = classics.book_chapters(book_id) or []
+                summary_book = classics._book_with_chapters(updated, chapters)
+                return self._json({
+                    "structure": summary_book["structure"],
+                    "chapters": chapters,
+                    "bodyChapters": summary_book["bodyChapters"],
+                    "frontmatterChapters": summary_book["frontmatterChapters"],
+                    "backmatterChapters": summary_book["backmatterChapters"],
+                    "completedBodyChapters": summary_book["completedBodyChapters"],
+                })
+            if p.startswith("/api/classics/") and p.endswith("/progress"):
+                book_id = p[len("/api/classics/"):-len("/progress")]
+                try:
+                    result = classics.update_book_progress(book_id, body)
+                except ValueError:
+                    return self._json({"error": "bad request"}, 400)
+                if result and "last_sentence_index" in body:
+                    chapter = next((item for item in classics.book_chapters(book_id) or []
+                                    if item["chapterIndex"] == result["last_chapter_index"]), None)
+                    article = reading.load_article(chapter["articleId"]) if chapter and chapter.get("articleId") else None
+                    if article and result["last_sentence_index"] + 1 > len(article.get("cues", [])) / 2:
+                        classics.prefetch_next(app.pipeline, book_id, result["last_chapter_index"])
+                return self._json(result) if result is not None else self._json({"error": "not found"}, 404)
+            if p.startswith("/api/reading/") and p.endswith("/highlights"):
+                parts = [seg for seg in p.split("/") if seg]
+                if len(parts) != 4:
+                    return self._json({"error": "not found"}, 404)
+                aid = parts[2]
+                try:
+                    item = reading.save_highlight(aid, body)
+                except ValueError as error:
+                    return self._json({"error": str(error)}, 400)
+                except LookupError:
+                    return self._json({"error": "not found"}, 404)
+                return self._json(item) if item is not None else self._json({"error": "not found"}, 404)
             if p.startswith("/api/reading/") and p.endswith("/progress"):
                 aid = p.split("/")[3]
                 if type(body.get("completed", False)) is not bool:
@@ -983,7 +1480,9 @@ def make_handler(app: App):
                     transcript = str(body.get("transcript") or "").strip()[:6000]
                     if len(transcript.split()) < 3:
                         return self._json({"error": "录音里没有识别到足够的英文。"}, 400)
-                    result = speaking.feedback(part, question, transcript, stats, settings, i18n.load()["native"], mode=mode)
+                    target_words = body.get("targetWords") if isinstance(body.get("targetWords"), list) else None
+                    result = speaking.feedback(part, question, transcript, stats, settings, i18n.load()["native"],
+                                               mode=mode, target_words=target_words)
                 except (ValueError, TypeError):
                     return self._json({"error": "bad request"}, 400)
                 except RuntimeError as error:
@@ -992,6 +1491,12 @@ def make_handler(app: App):
                                               "transcript": transcript, "stats": stats, "result": result,
                                               "rec": str(body.get("rec") or "")[:40]})
                 return self._json(entry)
+            if p == "/api/output/reward":
+                from . import output_loop
+
+                raw_words = body.get("words") if isinstance(body.get("words"), list) else []
+                rewarded = output_loop.reward_target_words([str(w) for w in raw_words if w])
+                return self._json({"ok": True, "rewarded": rewarded})
             if p == "/api/writing/mark":
                 settings = load_settings()
                 if settings.engine != "api":
@@ -1009,8 +1514,10 @@ def make_handler(app: App):
                     return self._json({"error": f"内容太短了，至少写 {min_submit} 个词再批改。"}, 400)
                 if len(essay) > writing.MAX_CHARS:
                     return self._json({"error": "作文太长了。"}, 400)
+                target_words = body.get("targetWords") if isinstance(body.get("targetWords"), list) else None
                 try:
-                    result = writing.mark(kind, prompt, essay, settings, i18n.load()["native"], task.get("chart"))
+                    result = writing.mark(kind, prompt, essay, settings, i18n.load()["native"], task.get("chart"),
+                                          target_words=target_words)
                 except RuntimeError as error:
                     return self._json({"error": str(error)}, 502)
                 seconds = body.get("seconds")
@@ -1061,26 +1568,36 @@ def make_handler(app: App):
             if p == "/api/periodicals/sync":
                 res = periodicals.sync_feeds(force=bool(body.get("force")))
                 return self._json({**periodicals.overview(), **res})
-            if p.startswith("/api/periodicals/") and p.endswith("/fetch"):
+            if p.startswith("/api/periodicals/") and p.endswith("/manual_content"):
+                aid = p.split("/")[3]
+                content = body.get("content")
+                if not isinstance(content, str):
+                    return self._json({"error": "bad request"}, 400)
+                try:
+                    article = periodicals.save_manual_content(aid, content)
+                except LookupError as error:
+                    return self._json({"error": str(error)}, 404)
+                except ValueError as error:
+                    return self._json({"error": str(error)}, 400)
+                reading.schedule_enrichment(aid, app.dic)
+                return self._json(reading.as_reading_unit(article))
+            if p.startswith("/api/periodicals/") and (p.endswith("/fetch") or p.endswith("/retry")):
                 aid = p.split("/")[3]
                 try:
-                    article = periodicals.fetch_and_cache_article(aid, app.dic, force=bool(body.get("force")))
-                    return self._json(article)
+                    existing = reading.load_article(aid) if p.endswith("/retry") else None
+                    article = (reading.retry_enrichment(aid, app.dic)
+                               if existing and existing.get("section") == "periodical" else None)
+                    if article is None:
+                        article = periodicals.fetch_and_cache_article(aid, app.dic, force=bool(body.get("force")))
+                    if article.get("content_status") == "raw_ready":
+                        reading.schedule_enrichment(aid, app.dic)
+                    return self._json(reading.as_reading_unit(article))
                 except LookupError as error:
                     return self._json({"error": str(error)}, 404)
                 except Exception as error:  # noqa: BLE001
-                    return self._json({"error": str(error)}, 502)
-            if p == "/api/graded/open":
-                out = graded.open_passage(app.pipeline, str(body.get("id") or ""))
-                return self._json(out, 404 if out.get("error") else 200)
-            if p == "/api/graded/generate":
-                level = str(body.get("level") or "")
-                if level not in graded.LEVEL_IDS:
-                    return self._json({"error": "bad level"}, 400)
-                settings = load_settings()
-                if settings.engine != "api":
-                    return self._json({"error": "用 API 写文章需要先在设置里配置翻译 API。"}, 400)
-                return self._json(graded.generate(app.pipeline, level, str(body.get("topic") or ""), settings).to_json())
+                    stub = periodicals.uncached_stub(aid) or {}
+                    return self._json({"error": str(error), "content_status": "failed",
+                                       "error_reason": stub.get("error_reason")}, 502)
             if p.startswith("/api/reading/") and p.endswith("/retranslate"):
                 aid = p.split("/")[3]
                 if not reading.load_article(aid):
@@ -1100,7 +1617,10 @@ def make_handler(app: App):
                 vid = p.split("/")[3]
                 if not SAFE_ID.match(vid) or not (LIBRARY_DIR / vid / "data.json").exists():
                     return self._json({"error": "not found"}, 404)
-                return self._json(app.pipeline.retranslate(vid).to_json())
+                mode = str(body.get("mode") or "auto")
+                if mode not in ("auto", "api", "local"):
+                    return self._json({"error": "无效的翻译模式。"}, 400)
+                return self._json(app.pipeline.retranslate(vid, mode).to_json())
             if p == "/api/recent":
                 vid = str(body.get("videoId") or "")
                 if not SAFE_ID.match(vid) or not (LIBRARY_DIR / vid / "data.json").exists():
@@ -1255,8 +1775,14 @@ def make_handler(app: App):
                 ok = writing.delete(p.rsplit("/", 1)[1])
                 return self._json({"ok": True}) if ok else self._json({"error": "not found"}, 404)
             if p.startswith("/api/reading/"):
-                ok = reading.delete_article(p.rsplit("/", 1)[1])
-                return self._json({"ok": True}) if ok else self._json({"error": "not found"}, 404)
+                parts = [seg for seg in p.split("/") if seg]
+                if len(parts) == 5 and parts[3] == "highlights":
+                    ok = reading.delete_highlight(parts[2], parts[4])
+                    return self._json({"ok": True}) if ok else self._json({"error": "not found"}, 404)
+                if len(parts) == 3:
+                    ok = reading.delete_article(parts[2])
+                    return self._json({"ok": True}) if ok else self._json({"error": "not found"}, 404)
+                return self._json({"error": "not found"}, 404)
             if p.startswith("/api/video/"):
                 vid = p.rsplit("/", 1)[1]
                 if SAFE_ID.match(vid) and (LIBRARY_DIR / vid).is_dir():

@@ -28,7 +28,7 @@
       </div>
 
       <p class="review-prompt" id="prompt"></p>
-      <p class="review-sentence" id="sentence"></p>
+      <div class="review-sentence" id="sentence"></div>
       <div class="review-tools">
         <button type="button" class="btn" id="listen"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg> 听原句 <kbd>R</kbd></button>
         <button type="button" class="btn" id="listenSlow">慢速</button>
@@ -136,7 +136,7 @@ function showCard() {
     : card.book && state.book ? `<a href="/wordbook">▦ ${esc(state.book.bookTitle)}</a>` : "";
   // With a sentence: fill the blank. Without one (or if the word can't be found in it): recall from the meaning.
   $("#prompt").textContent = cloze ? `空白处是哪个${card.type === "phrase" ? "短语" : "词"}？` : "这个意思用英文怎么说？";
-  $("#sentence").innerHTML = cloze ? sentenceHtml(card.sentence, card.spans, "blank") : `<span class="review-meaning-prompt">${esc(card.zh || "（没有释义）")}</span>`;
+  $("#sentence").innerHTML = cloze ? sentenceHtml(card.sentence, card.spans, "blank") : `<div class="review-meaning-prompt">${formatMeaningHtml(card.zh || "（没有释义）")}</div>`;
   $("#listen").hidden = !card.sentence;
   $("#listenSlow").hidden = !card.sentence;
   $("#hintBtn").hidden = !(cloze && card.sentenceZh);
@@ -238,10 +238,10 @@ function reveal() {
   $("#bookActions").hidden = true;
   if (firstMeet(card)) { $("#prompt").textContent = ""; showExample(); }
   else if (cloze) $("#sentence").innerHTML = sentenceHtml(card.sentence, card.spans, "answer");
-  else $("#sentence").innerHTML = `<span class="review-meaning-prompt">${esc(card.zh || "")}</span>`;
+  else $("#sentence").innerHTML = `<div class="review-meaning-prompt">${formatMeaningHtml(card.zh || "（没有释义）")}</div>`;
   $("#word").textContent = card.en;
   $("#phonetic").textContent = card.phonetic ? `/${card.phonetic}/` : "";
-  $("#meaning").textContent = card.zh || "（没有释义）";
+  $("#meaning").innerHTML = formatMeaningHtml(card.zh || "（没有释义）");
   $("#note").textContent = card.note || "";
   $("#sentenceZh").textContent = card.sentenceZh || "";
   const right = [card.en.toLowerCase(), cloze ? answerText(card).toLowerCase().replaceAll("’", "'") : null].filter(Boolean);

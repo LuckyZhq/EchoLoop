@@ -1,0 +1,115 @@
+/* Connected speech: two-row tokens with a lightweight SVG link layer. */
+.cs-line {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px 7px;
+  line-height: 1.35;
+  padding-bottom: 10px;
+  overflow: visible;
+}
+.cs-token {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 100%;
+  border-radius: 6px;
+}
+.cs-merge-group {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+}
+.cs-word {
+  font-family: var(--serif);
+  font-size: inherit;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.cs-ipa {
+  display: inline-flex;
+  align-items: baseline;
+  min-height: 1.2em;
+  margin: 1px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  font-family: "Charis SIL", "Doulos SIL", "Gentium Plus", "Segoe UI", "DejaVu Sans", sans-serif;
+  font-size: max(12px, 0.66em);
+  line-height: 1.35;
+  white-space: nowrap;
+  user-select: none;
+}
+button.cs-ipa { cursor: pointer; }
+.cs-interactive:hover { color: var(--text); }
+.cs-interactive:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.cs-phone { display: inline-block; }
+.cs-unreleased {
+  background: color-mix(in srgb, #3b82f6 24%, transparent);
+  color: var(--text);
+  border-radius: 3px;
+  padding: 0 1.5px;
+}
+.cs-unreleased[role="button"] { cursor: pointer; }
+.cs-unreleased[role="button"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cs-elision { opacity: 0.35; }
+.cs-glide { color: #3b82f6; font-weight: 600; }
+:root:not([data-theme="light"]) .cs-glide { color: #60a5fa; }
+.cs-arc-svg {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+.cs-arc-path {
+  fill: none;
+  stroke: #3b82f6;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+}
+:root:not([data-theme="light"]) .cs-arc-path { stroke: #60a5fa; }
+.cs-popover.pop {
+  display: block;
+  position: fixed;
+  z-index: 80;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 16px));
+  max-height: min(48vh, 420px);
+  overflow: auto;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 8px 24px var(--border);
+  font: 14px/1.55 var(--font);
+}
+.cs-popover-word { display: block; margin-bottom: 5px; font-family: var(--serif); font-size: 1.12em; }
+.cs-popover-pronunciation { color: var(--muted); font-family: "Charis SIL", "Doulos SIL", "Gentium Plus", "Segoe UI", "DejaVu Sans", sans-serif; }
+.cs-popover-phenomenon { margin-top: 11px; padding-top: 9px; border-top: 1px solid var(--border); }
+.cs-popover-phenomenon-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.cs-popover-label { color: var(--text); }
+.cs-practice { padding: 1px 6px; border-radius: 999px; background: var(--accent-soft); color: var(--text); font-size: 11px; }
+.cs-register { color: var(--muted); font-size: 11px; }
+.cs-popover-tip { margin: 5px 0 0; color: var(--muted); }
+.cs-popover-more { display: inline-block; margin-top: 4px; font-size: 12px; color: var(--accent); }
+@media (min-width: 701px) {
+  .article-page .article-tools-group { gap: 4px; }
+  .article-page .article-mode-segment button { padding-inline: 7px; }
+  .article-page #csModeBtn { padding-inline: 6px; }
+}
+@media (max-width: 520px) {
+  .cs-line { gap: 12px 6px; }
+  .cs-popover.pop { max-width: calc(100vw - 16px); }
+}

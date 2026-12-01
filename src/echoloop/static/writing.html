@@ -39,6 +39,13 @@
         <p class="write-prompt" id="taskPrompt"></p>
         <figure class="write-chart" id="chart" hidden></figure>
       </article>
+      <details class="output-targets" id="outputTargets" open>
+        <summary class="output-targets-head">
+          <span class="output-targets-title">本轮挑战词句 <span class="muted" id="targetCount"></span></span>
+          <button type="button" class="btn small" id="refreshTargets">换一批</button>
+        </summary>
+        <div class="output-targets-body" id="targetsBody"></div>
+      </details>
       <div class="write-bar">
         <span id="wordCount">0 词</span>
         <span id="clock" class="muted"></span>
@@ -196,7 +203,25 @@ function resultHtml(entry) {
   const rewriteSummary = entry.kind === "cet6_trans"
     ? "14 分高分参考译文"
     : cet ? "按你的思路改写成 14 分参考作文" : "按你的思路改写成 8 分的版本";
+  const targetOutcomeHtml = (() => {
+    const used = r.usedTargetWords || [];
+    const missed = r.missedTargetWords || [];
+    if (!used.length && !missed.length) return "";
+    const total = used.length + missed.length;
+    const rewardList = used.map(u => u.word);
+    return `<div class="target-outcome">
+      <div class="target-outcome-head">
+        <strong>目标词产出统计（命中 ${used.length} / ${total}）</strong>
+        ${rewardList.length ? `<button type="button" class="btn small" data-reward-words="${esc(JSON.stringify(rewardList))}">为已用出的词记一次复习</button>` : ""}
+      </div>
+      <div class="target-outcome-list">
+        ${used.map(u => `<span class="target-hit">${esc(u.word)}<span class="muted">（${esc(u.matched)}）</span></span>`).join("")}
+        ${missed.map(w => `<span class="target-miss">${esc(w)}</span>`).join("")}
+      </div>
+    </div>`;
+  })();
   return `
+    ${targetOutcomeHtml}
     <div class="band-head"><b>${band(r.overall, scale)}</b><span>估计得分${scaledNote} · ${entry.words} 词${entry.seconds ? ` · 用时 ${fmtTime(entry.seconds)}` : ""}</span></div>
     ${r.summary ? `<p class="write-summary">${esc(r.summary)}</p>` : ""}
     <div class="band-grid">${r.criteria.map(c => `
@@ -218,9 +243,11 @@ async function submit() {
   $("#submit").disabled = true;
   $("#submitNote").textContent = "正在批改，大约需要 1 分钟…";
   try {
+    const targetWords = selectedTargetWords();
     const entry = await api("/api/writing/mark", { method: "POST", body: {
       taskId: task.id || "", kind: task.kind, prompt, essay,
-      seconds: startedAt ? Math.round((Date.now() - startedAt) / 1000) : null } });
+      seconds: startedAt ? Math.round((Date.now() - startedAt) / 1000) : null,
+      targetWords } });
     clearInterval(clockTimer);
     $("#submitNote").textContent = "已批改，结果也保存在「我的练习」里。";
     $("#result").innerHTML = resultHtml(entry);
@@ -280,6 +307,49 @@ $("#essay").addEventListener("input", () => {
 $("#ownPrompt").addEventListener("input", () => setPref(`essayPrompt:${task.kind}`, $("#ownPrompt").value));
 $("#submit").addEventListener("click", submit);
 
+let targetData = { words: [], sentences: [] };
+function selectedTargetWords() {
+  return $$("#targetsBody [data-target-word]:checked").map(el => el.dataset.targetWord);
+}
+function renderTargets() {
+  const wordsList = targetData.words || [];
+  const sentsList = targetData.sentences || [];
+  $("#targetCount").textContent = wordsList.length ? `${wordsList.length} 词` : "";
+  if (!wordsList.length && !sentsList.length) {
+    $("#targetsBody").innerHTML = `<p class="muted" style="margin:0">生词本和句子收藏里还没有内容，去精读或视频里收藏一些再来挑战吧。</p>`;
+    return;
+  }
+  $("#targetsBody").innerHTML = `
+    ${wordsList.length ? `<div class="target-chips">${wordsList.map(w => `
+      <label class="target-chip"><input type="checkbox" checked data-target-word="${esc(w.en)}"><b>${esc(w.en)}</b>${w.zh ? `<span class="muted">${esc(w.zh)}</span>` : ""}</label>`).join("")}</div>` : ""}
+    ${sentsList.length ? `<div class="target-sentences">${sentsList.map(s => `
+      <div class="target-sent">${esc(s.text)}${s.zh ? `<span class="muted">${esc(s.zh)}</span>` : ""}</div>`).join("")}</div>` : ""}`;
+}
+async function loadTargets() {
+  try {
+    targetData = await api("/api/output/targets?limitWords=5&limitSentences=2");
+    renderTargets();
+  } catch { /* ignore */ }
+}
+$("#refreshTargets").addEventListener("click", e => {
+  e.preventDefault(); e.stopPropagation();
+  loadTargets();
+});
+document.addEventListener("click", async e => {
+  const btn = e.target.closest("[data-reward-words]");
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const list = JSON.parse(btn.dataset.rewardWords || "[]");
+    const res = await api("/api/output/reward", { method: "POST", body: { words: list } });
+    btn.textContent = "已记入复习 ✓";
+    toast(`已为 ${res.rewarded?.length || list.length} 个词记入复习`);
+  } catch (err) {
+    btn.disabled = false;
+    toast(err.message);
+  }
+});
+
 (async () => {
   info = await api("/api/writing");
   if (!info.hasApi) {
@@ -287,6 +357,7 @@ $("#submit").addEventListener("click", submit);
     $("#apiNote").innerHTML = `可以先选题限时写，草稿会自动保存；AI 批改需要先<a href="/settings/services#translation">配置 API</a>。`;
     $("#submit").disabled = true;
   }
+  loadTargets();
   const fallback = info.track === "ielts" ? "task2" : "cet6_essay";
   const valid = ["cet6_essay", "cet6_trans", "task2", "task1", "letter", "mine"];
   showTab(valid.includes(pref("writingTab", fallback)) ? pref("writingTab", fallback) : fallback);

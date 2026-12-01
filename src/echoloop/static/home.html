@@ -9,130 +9,116 @@
 <body>
 <div class="workspace">
   <aside class="workspace-nav"></aside>
-  <main class="lang-home">
-    <!-- 首页：铺满整个页面，选择母语居中。字幕、短语和单词释义翻译成这种语言，界面也跟着换。 -->
-    <section class="lang-card" aria-labelledby="pickTitle">
-      <div class="lang-brand"><span class="lang-logo" aria-hidden="true"><b>ECHO</b><i></i></span>EchoLoop</div>
-      <h1 id="pickTitle">选择你的母语</h1>
-      <p class="lang-english">Choose your native language</p>
+  <main class="wrap dash-wrap">
+    <header class="dash-head">
+      <div class="dash-greet">
+        <h1 id="dashGreeting">欢迎回来</h1>
+        <p class="dash-sub" id="dashSub">正在读取学习进度…</p>
+      </div>
+      <div class="dash-head-actions">
+        <a class="btn dash-goal-pill" id="dashGoalPill" href="/goals">我的目标</a>
+        <a class="btn primary" id="dashPrimaryAction" href="/listening">去视频精听 →</a>
+      </div>
+    </header>
 
-      <div class="lang-field">
-        <button type="button" class="lang-select" id="langButton" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="pickTitle langValue">
-          <span class="lang-value" id="langValue"><b id="langName">…</b><span id="langEnglish"></span></span>
-          <span class="lang-chevron" aria-hidden="true"></span>
-        </button>
-        <div class="lang-pop" id="langPop" hidden>
-          <div class="lang-search">
-            <span class="lang-search-icon" aria-hidden="true"></span>
-            <input id="langSearch" type="text" placeholder="搜索语言" autocomplete="off" spellcheck="false"
-                   role="combobox" aria-expanded="true" aria-controls="langList" aria-autocomplete="list" aria-label="搜索语言">
-          </div>
-          <ul class="lang-list" id="langList" role="listbox" aria-label="母语"></ul>
-          <p class="lang-empty" id="langEmpty" hidden>没有找到这种语言</p>
+    <section class="dash-kpis" aria-label="核心学习指标">
+      <div class="dash-kpi" id="kpiStreak">
+        <span class="dash-kpi-label">连续学习</span>
+        <b class="dash-kpi-val" id="kpiStreakVal">—</b>
+        <span class="dash-kpi-sub" id="kpiStreakSub"></span>
+      </div>
+      <div class="dash-kpi" id="kpiToday">
+        <span class="dash-kpi-label">今日时长</span>
+        <b class="dash-kpi-val" id="kpiTodayVal">—</b>
+        <span class="dash-kpi-sub" id="kpiTodaySub"></span>
+      </div>
+      <a class="dash-kpi dash-kpi-link" id="kpiReview" href="/review">
+        <span class="dash-kpi-label">待复习词</span>
+        <b class="dash-kpi-val" id="kpiReviewVal">—</b>
+        <span class="dash-kpi-sub" id="kpiReviewSub">点击进入今日复习</span>
+      </a>
+      <a class="dash-kpi dash-kpi-link" id="kpiVocab" href="/vocab">
+        <span class="dash-kpi-label" id="kpiVocabLabel">词汇积累</span>
+        <b class="dash-kpi-val" id="kpiVocabVal">—</b>
+        <span class="dash-kpi-sub" id="kpiVocabSub">点击查看单词短语</span>
+      </a>
+    </section>
+
+    <section class="dash-continue" aria-label="继续学习">
+      <div id="continueVideo" class="continue-slot"></div>
+      <div id="continueReading" class="continue-slot"></div>
+    </section>
+
+    <section class="dash-heatmap-card" aria-labelledby="heatmapTitle">
+      <div class="heatmap-head">
+        <div>
+          <h2 id="heatmapTitle">学习热力图</h2>
+          <p class="heatmap-summary" id="heatmapSummary">近 26 周学习记录</p>
+        </div>
+        <div class="tabs heatmap-tabs" id="heatmapTabs" role="tablist" aria-label="热力图统计维度">
+          <button type="button" class="btn on" role="tab" aria-selected="true" data-metric="all">综合</button>
+          <button type="button" class="btn" role="tab" aria-selected="false" data-metric="time">时长</button>
+          <button type="button" class="btn" role="tab" aria-selected="false" data-metric="words">词汇</button>
         </div>
       </div>
-      <p class="lang-note" id="langNote"></p>
-
-      <div class="lang-actions">
-        <a class="btn lang-go" href="/goals">先测一下水平</a>
-        <a class="btn primary lang-go" href="/listening">开始学习 <span aria-hidden="true">→</span></a>
+      <div class="heatmap-scroll">
+        <div class="heatmap-board" id="heatmapBoard"></div>
       </div>
-      <p class="lang-links"><a href="/settings/appearance">更多语言设置</a></p>
+      <div class="heatmap-legend" aria-hidden="true">
+        <span>少</span>
+        <i class="hm-cell l0"></i>
+        <i class="hm-cell l1"></i>
+        <i class="hm-cell l2"></i>
+        <i class="hm-cell l3"></i>
+        <i class="hm-cell l4"></i>
+        <span>多</span>
+      </div>
+    </section>
+
+    <section class="dash-columns">
+      <div class="dash-panel" aria-labelledby="dashPlanTitle">
+        <div class="dash-panel-head">
+          <h2 id="dashPlanTitle">今日计划</h2>
+          <a class="dash-panel-more" href="/goals">调整目标 →</a>
+        </div>
+        <div class="plan-tasks" id="dashPlanTasks"></div>
+      </div>
+      <div class="dash-panel" aria-labelledby="dashQuickTitle">
+        <div class="dash-panel-head">
+          <h2 id="dashQuickTitle">快捷开始</h2>
+        </div>
+        <div class="dash-shortcuts" id="dashShortcuts"></div>
+      </div>
     </section>
   </main>
 </div>
+
+<dialog class="app-dialog first-lang-dialog" id="firstLangDialog" aria-labelledby="firstLangTitle">
+  <h2 class="first-lang-title" id="firstLangTitle">选择你的母语</h2>
+  <p class="first-lang-sub">字幕、短语和单词释义将翻译成这种语言，界面也会同步切换；之后可在「设置 → 外观与语言」随时修改。</p>
+  <div class="lang-field">
+    <button type="button" class="lang-select" id="langButton" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="firstLangTitle langValue">
+      <span class="lang-value" id="langValue"><b id="langName">…</b><span id="langEnglish"></span></span>
+      <span class="lang-chevron" aria-hidden="true"></span>
+    </button>
+    <div class="lang-pop" id="langPop" hidden>
+      <div class="lang-search">
+        <span class="lang-search-icon" aria-hidden="true"></span>
+        <input id="langSearch" type="text" placeholder="搜索语言" autocomplete="off" spellcheck="false"
+               role="combobox" aria-expanded="true" aria-controls="langList" aria-autocomplete="list" aria-label="搜索语言">
+      </div>
+      <ul class="lang-list" id="langList" role="listbox" aria-label="母语"></ul>
+      <p class="lang-empty" id="langEmpty" hidden>没有找到这种语言</p>
+    </div>
+  </div>
+  <p class="lang-note" id="langNote"></p>
+  <div class="app-dialog-actions">
+    <button type="button" class="btn" id="langKeepBtn">保持当前</button>
+    <button type="button" class="btn primary" id="langConfirmBtn" autofocus>确认并开始</button>
+  </div>
+</dialog>
+
 <script src="/static/common.js"></script>
-<script>
-// Labels for the list: the language in its own writing, and its English name.
-const NAME = { en: "English", "zh-TW": "繁體中文" };
-const ENGLISH = { en: "English definitions only", "zh-TW": "Traditional Chinese · Taiwan" };
-let lang, options = [], active = -1;
-
-function label(code) {
-  return { code, name: NAME[code] || lang.nativeOptions[code],
-           english: ENGLISH[code] || (lang.englishNames[code] || "").replace(/\s*\(.*\)$/, "") };
-}
-
-function showCurrent() {
-  const l = label(lang.native);
-  $("#langName").textContent = l.name;
-  $("#langEnglish").textContent = l.english;
-  $("#langNote").textContent = storedLang(lang.native) === "zh-CN"
-    ? "离线词典、逐词释义和短语对照都可以用。"
-    : lang.native === "en"
-      ? "不翻译字幕，只显示英文释义。"
-      : "接上 API（设置 → API）就能看到母语的短语对照和单词释义；没有 API 时显示英文释义。";
-}
-
-function renderList() {
-  const q = $("#langSearch").value.trim().toLowerCase();
-  options = Object.keys(lang.nativeOptions).map(label)
-    .filter(l => !q || [l.code, l.name, l.english].some(x => x.toLowerCase().includes(q)));
-  if (active >= options.length) active = options.length - 1;
-  $("#langList").innerHTML = options.map((l, i) => `
-    <li role="option" id="opt-${l.code}" data-code="${l.code}" aria-selected="${l.code === lang.native}"
-        class="${i === active ? "active" : ""}">
-      <span class="lang-opt-name" ${(lang.rtl || []).includes(l.code) ? 'dir="rtl"' : ""}>${esc(l.name)}</span>
-      <span class="lang-opt-english">${esc(l.english)}</span>
-      <span class="lang-opt-check" aria-hidden="true"></span>
-    </li>`).join("");
-  $("#langEmpty").hidden = options.length > 0;
-  $("#langSearch").setAttribute("aria-activedescendant", options[active] ? `opt-${options[active].code}` : "");
-  $("#langList .active")?.scrollIntoView({ block: "nearest" });
-}
-
-function open(on) {
-  $("#langPop").hidden = !on;
-  $("#langButton").setAttribute("aria-expanded", on);
-  if (on) {
-    $("#langSearch").value = "";
-    active = Object.keys(lang.nativeOptions).indexOf(lang.native);
-    renderList();
-    $("#langSearch").focus();
-  }
-}
-
-async function choose(code) {
-  open(false);
-  if (code === lang.native) return;
-  $("#langButton").disabled = true;
-  try {
-    // the interface follows the native language; the page is served in the new language after a reload
-    await api("/api/language", { method: "POST", body: { native: code, ui: code } });
-    location.reload();
-  } catch (error) {
-    toast(error.message);
-    $("#langButton").disabled = false;
-  }
-}
-
-$("#langButton").onclick = () => open($("#langPop").hidden);
-$("#langSearch").addEventListener("input", () => { active = 0; renderList(); });
-$("#langSearch").addEventListener("keydown", event => {
-  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-    event.preventDefault();
-    active = (active + (event.key === "ArrowDown" ? 1 : -1) + options.length) % Math.max(1, options.length);
-    renderList();
-  } else if (event.key === "Enter" && options[active]) {
-    event.preventDefault();
-    choose(options[active].code);
-  } else if (event.key === "Escape") {
-    open(false);
-    $("#langButton").focus();
-  }
-});
-$("#langList").addEventListener("click", event => {
-  const li = event.target.closest("li[data-code]");
-  if (li) choose(li.dataset.code);
-});
-$("#langList").addEventListener("mousemove", event => {
-  const li = event.target.closest("li[data-code]");
-  const i = li ? options.findIndex(o => o.code === li.dataset.code) : -1;
-  if (i >= 0 && i !== active) { active = i; $$("#langList li").forEach((el, j) => el.classList.toggle("active", j === i)); }
-});
-document.addEventListener("click", event => { if (!event.target.closest(".lang-field")) open(false); });
-
-loadLanguage().then(l => { lang = l; showCurrent(); });
-</script>
+<script type="module" src="/static/js/pages/home.js"></script>
 </body>
 </html>

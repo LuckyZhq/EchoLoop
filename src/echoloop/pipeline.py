@@ -7,7 +7,7 @@ import time
 import traceback
 import uuid
 from contextlib import ExitStack
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -49,6 +49,9 @@ class Job:
     exists: bool = False
     skipped: bool = False
     result: dict | None = None  # e.g. {"before": bytes, "after": bytes} for a shrink job
+    retranslate_mode: str = "auto"
+    translation_status: str | None = None
+    translation_fallback_reason: str = ""
 
     def to_json(self) -> dict:
         return {
@@ -66,6 +69,8 @@ class Job:
             "exists": self.exists,
             "skipped": self.skipped,
             "result": self.result,
+            "translationStatus": self.translation_status,
+            "translationFallbackReason": self.translation_fallback_reason,
         }
 
 
@@ -87,14 +92,14 @@ class Pipeline:
             threading.Thread(target=self._run, args=(job,), daemon=True).start()
         return job
 
-    def retranslate(self, vid: str) -> Job:
+    def retranslate(self, vid: str, mode: str = "auto") -> Job:
         """Translate an existing video again with the current settings (no download / transcription)."""
         key = f"retranslate:{vid}"
         with self._jobs_lock:
             for job in self.jobs.values():
                 if job.url == key and job.stage not in ("done", "error"):
                     return job
-            job = Job(url=key)
+            job = Job(url=key, retranslate_mode=mode)
             job.video_id = vid
             self.jobs[job.id] = job
             threading.Thread(target=self._retranslate, args=(job,), daemon=True).start()
@@ -103,7 +108,8 @@ class Pipeline:
     def _retranslate(self, job: Job):
         from . import meanings
         from .annotate import ANNOTATION_VERSION, annotate_cues
-        from .translate import translate_cues
+        from .settings import settings_for_engine
+        from .translate import translate_cues_strict
 
         def log(msg: str):
             msg = str(msg).strip()
@@ -116,8 +122,12 @@ class Pipeline:
                 data = json.loads(f.read_text(encoding="utf-8"))
                 job.title = data.get("title") or job.video_id
                 settings = load_settings()
+                if job.retranslate_mode == "local":
+                    settings = replace(settings, engine="local")
+                elif job.retranslate_mode == "api" and settings.engine != "api":
+                    settings = settings_for_engine("api", settings)
                 lang = learner_language()
-                cues = data["cues"]
+                cues = [dict(c) for c in data["cues"]]
                 if data.get("lang", "zh-CN") != lang:  # meanings and glosses follow the language too
                     self._set(job, "annotate")
                     annotate_cues(cues, self.dic, lambda p: setattr(job, "percent", p), lang=lang)
@@ -126,10 +136,20 @@ class Pipeline:
                 engine = "API" if settings.engine == "api" else "本地"
                 log(f"使用{engine}翻译 {len(cues)} 句字幕…")
                 spent = usage.snapshot()
-                data["translator"] = translate_cues(cues, lambda p: setattr(job, "percent", p), settings=settings,
-                                                    log=log, lang=lang)
-                data["translatorModel"] = settings.model if data["translator"] in ("api", "api+local") else ""
-                meanings.fill_notes(cues, lang, settings, log)
+                tr = translate_cues_strict(cues, lambda p: setattr(job, "percent", p), settings=settings,
+                                           log=log, lang=lang)
+                data["cues"] = cues
+                data["translator"] = tr["translator"]
+                data["translatorModel"] = settings.model if tr["translator"] in ("api", "api+local") else ""
+                data["translation_status"] = tr["translation_status"]
+                data["translation_fallback_reason"] = tr["translation_fallback_reason"]
+                data["translation_mode_used"] = tr["translation_mode_used"]
+                job.translation_status = tr["translation_status"]
+                job.translation_fallback_reason = tr["translation_fallback_reason"]
+                try:
+                    meanings.fill_notes(cues, lang, settings, log)
+                except Exception as exc:
+                    log(f"⚠ 词汇释义补全跳过：{exc}")
                 log(usage.describe(usage.since(spent)))
                 data["lang"] = lang
                 tmp = f.with_suffix(".tmp")
@@ -173,9 +193,9 @@ class Pipeline:
         job.stage, job.percent = stage, pct
 
     def _run(self, job: Job):
-        from . import meanings, media
+        from . import meanings, media, sentence
         from .annotate import ANNOTATION_VERSION, annotate_cues
-        from .translate import translate_cues
+        from .translate import translate_cues_with_fallback
 
         def log(msg: str):
             msg = str(msg).strip()
@@ -204,6 +224,7 @@ class Pipeline:
 
                 self._set(job, "transcribe")
                 cues, source = media.get_cues(video, sub, log, lambda p: setattr(job, "percent", p))
+                cues = sentence.merge_subtitle_cues(cues)
                 if not cues:
                     raise RuntimeError("没有识别到英文语音或字幕")
 
@@ -212,12 +233,18 @@ class Pipeline:
                 log(f"使用{engine}翻译 {len(cues)} 句字幕…")
                 lang = learner_language()
                 spent = usage.snapshot()
-                translator = translate_cues(cues, lambda p: setattr(job, "percent", p), settings=settings, log=log,
-                                            lang=lang)
+                tr = translate_cues_with_fallback(cues, lambda p: setattr(job, "percent", p), settings=settings, log=log,
+                                                  lang=lang)
+                translator = tr["translator"]
+                job.translation_status = tr["translation_status"]
+                job.translation_fallback_reason = tr["translation_fallback_reason"]
 
                 self._set(job, "annotate")
                 annotate_cues(cues, self.dic, progress=lambda p: setattr(job, "percent", p), lang=lang)
-                meanings.fill_notes(cues, lang, settings, log)
+                try:
+                    meanings.fill_notes(cues, lang, settings, log)
+                except Exception as exc:
+                    log(f"⚠ 词汇释义补全跳过：{exc}")
                 log(usage.describe(usage.since(spent)))
 
                 for i, c in enumerate(cues):
@@ -233,7 +260,10 @@ class Pipeline:
                     "video": video.name,
                     "subtitleSource": source,
                     "translator": translator,
-                    "translatorModel": settings.model if translator != "local" else "",  # which API model
+                    "translatorModel": settings.model if translator in ("api", "api+local") else "",
+                    "translation_status": tr["translation_status"],
+                    "translation_fallback_reason": tr["translation_fallback_reason"],
+                    "translation_mode_used": tr["translation_mode_used"],
                     "annotation": ANNOTATION_VERSION,
                     "lang": lang,  # the language the translations and meanings are in
                     "created": int(time.time()),
@@ -357,6 +387,39 @@ def _file_size(f: Path) -> int:
         return 0
 
 
+VALID_TRANSLATION_STATUSES = {"llm", "local", "partial_local", "none", "partial_none"}
+
+
+def infer_translation_meta(data: dict) -> dict:
+    """Return translation_status, translation_fallback_reason, translation_mode_used with backward compat."""
+    status = data.get("translation_status")
+    reason = data.get("translation_fallback_reason") or ""
+    mode = data.get("translation_mode_used")
+    if status in VALID_TRANSLATION_STATUSES and mode in ("api", "local", "none"):
+        return {
+            "translation_status": status,
+            "translation_fallback_reason": reason,
+            "translation_mode_used": mode,
+        }
+    cues = data.get("cues") or []
+    has_zh = any((c.get("zh") or "").strip() for c in cues)
+    all_zh = bool(cues) and all((c.get("zh") or "").strip() for c in cues)
+    translator = data.get("translator") or "local"
+    if translator == "api":
+        status, mode = ("llm", "api") if (not cues or all_zh) else ("partial_none", "api")
+    elif translator == "api+local":
+        status, mode = ("partial_local", "api") if (not cues or all_zh) else ("partial_none", "api")
+    elif translator == "none" or not has_zh:
+        status, mode = "none", "none"
+    else:
+        status, mode = ("local", "local") if all_zh else ("partial_none", "local")
+    return {
+        "translation_status": status,
+        "translation_fallback_reason": reason,
+        "translation_mode_used": mode,
+    }
+
+
 def list_library() -> list[dict]:
     items = []
     if not LIBRARY_DIR.exists():
@@ -371,6 +434,7 @@ def list_library() -> list[dict]:
             continue
         data = _check_old_import(d, data)
         cues = data.get("cues", [])
+        tr_meta = infer_translation_meta(data)
         items.append(
             {
                 "id": data["id"],
@@ -386,6 +450,9 @@ def list_library() -> list[dict]:
                 # videos imported before this field existed were all translated locally
                 "translator": data.get("translator") or "local",
                 "translatorModel": data.get("translatorModel") or "",
+                "translationStatus": tr_meta["translation_status"],
+                "translationFallbackReason": tr_meta["translation_fallback_reason"],
+                "translationModeUsed": tr_meta["translation_mode_used"],
                 "lang": data.get("lang", "zh-CN"),
                 "aligned": any(c.get("seg") for c in cues),
                 "bytes": _file_size(d / (data.get("video") or "")),

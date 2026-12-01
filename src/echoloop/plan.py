@@ -103,6 +103,7 @@ def streak(log: dict, now: float | None = None) -> int:
 
 
 def history(log: dict, days: int = 30, now: float | None = None) -> list[dict]:
+    days = max(1, min(365, int(days)))
     end = datetime.fromtimestamp(time.time() if now is None else now).date()
     out = []
     for i in range(days - 1, -1, -1):
@@ -114,7 +115,7 @@ def history(log: dict, days: int = 30, now: float | None = None) -> list[dict]:
 
 
 # ------------------------------------------------------------------ today's plan
-def daily_plan(profile: dict, vocab: list[dict], dictated_today: int, now: float | None = None) -> dict:
+def daily_plan(profile: dict, vocab: list[dict], dictated_today: int, now: float | None = None, days: int = 30) -> dict:
     """Today's tasks with progress. The amounts come from goals.today(), like everywhere else."""
     from .goals import today as goals_today
     from .review import due_count, start_of_today
@@ -148,4 +149,4 @@ def daily_plan(profile: dict, vocab: list[dict], dictated_today: int, now: float
     for t in tasks:
         t["complete"] = (t["left"] == 0) if t["goal"] is None else t["done"] >= t["goal"]
     return {"stage": stage, "stages": goal["stages"], "goal": goal, "tasks": tasks, "streak": streak(log, now),
-            "examDate": profile.get("examDate"), "history": history(log, 30, now)}
+            "examDate": profile.get("examDate"), "history": history(log, days, now)}

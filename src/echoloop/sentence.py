@@ -1,5 +1,6 @@
 """Sentence lessons from the configured API or local subtitle annotations."""
 import hashlib
+import html
 import json
 import re
 import threading
@@ -280,3 +281,305 @@ def analyze(directory, cue, dic, settings, track=None, force=False, explicit_eng
         except OSError:
             pass  # the lesson is ready; only the cache could not be written
         return {**lesson, "cached": False}
+
+
+# ------------------------------------------------------------------ subtitle merging & word-level timing
+
+_WORD_RE = re.compile(r"[A-Za-z][A-Za-z'’-]*")
+_ABBREVIATIONS = {
+    "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.", "vs.", "etc.",
+    "e.g.", "i.e.", "u.s.", "u.k.", "u.n.", "no.", "fig.", "vol.", "inc.",
+    "ltd.", "co.", "a.m.", "p.m.", "dept.", "est.", "approx.",
+    "jan.", "feb.", "mar.", "apr.", "aug.", "sept.", "sep.", "oct.", "nov.", "dec.",
+}
+_MULTI_ABBR_RE = re.compile(r"^(?:[A-Za-z]\.){2,}$")
+_SOFT_CONJUNCTIONS = {
+    "and", "but", "because", "which", "that", "when", "while",
+    "so", "although", "though", "since", "unless", "until", "whereas", "or",
+}
+_NOISE_PAREN_RE = re.compile(
+    r"\([^)]*(?:music|applause|laughter|inaudible|cheering|sighs?|groans?)[^)]*\)",
+    re.I,
+)
+
+
+def _clean_subtitle_text(text: str) -> str:
+    """Strip common platform subtitle noise, HTML tags/entities, speaker arrows, and extra whitespace."""
+    if not text:
+        return ""
+    t = re.sub(r"<[^>]+>", " ", text)
+    t = html.unescape(t)
+    t = re.sub(r"\[[^\]]*\]", " ", t)
+    t = _NOISE_PAREN_RE.sub(" ", t)
+    t = t.replace("♪", " ")
+    t = re.sub(r"(?:^|\n)\s*>>+\s*", " ", t)
+    t = re.sub(r"(?:^|\n)\s*-\s+", " ", t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _norm_word(token: str) -> str:
+    return re.sub(r"^[^\w]+|[^\w]+$", "", token.lower())
+
+
+def _is_strong_sentence_end(token: str) -> bool:
+    trimmed = token.rstrip("'\"”’)]")
+    if not trimmed:
+        return False
+    if trimmed.endswith("...") or trimmed.endswith("..") or trimmed.endswith("…"):
+        return False
+    if trimmed.endswith("?") or trimmed.endswith("!"):
+        return True
+    if not trimmed.endswith("."):
+        return False
+    low = trimmed.lower()
+    if low in _ABBREVIATIONS or _MULTI_ABBR_RE.match(trimmed):
+        return False
+    if re.search(r"\d+\.\d*$", trimmed):
+        return False
+    return True
+
+
+def _is_soft_punct(token: str) -> bool:
+    trimmed = token.rstrip("'\"”’)]")
+    return bool(trimmed) and (
+        trimmed[-1] in (",", ";", ":", "—") or trimmed.endswith("--")
+    )
+
+
+def _interpolate_tokens(raw_tokens: list[str], start: float, end: float) -> list[dict]:
+    """Distribute [start, end] across tokens proportionally by alphanumeric character weight."""
+    if not raw_tokens:
+        return []
+    start = float(start)
+    end = max(start, float(end))
+    dur = end - start
+    weights = [max(1, len(re.sub(r"[^A-Za-z0-9]", "", tok)) or len(tok)) for tok in raw_tokens]
+    total_w = sum(weights) or len(raw_tokens)
+    out = []
+    acc = 0
+    for tok, w in zip(raw_tokens, weights):
+        ws = start + dur * (acc / total_w)
+        we = start + dur * ((acc + w) / total_w)
+        acc += w
+        out.append({"text": tok, "start": ws, "end": max(ws, we)})
+    return out
+
+
+def _extract_cue_tokens(cue: dict) -> tuple[list[dict], float, float]:
+    """Return cleaned word-level tokens [{'text', 'start', 'end'}] and (cue_start, cue_end)."""
+    c_start = float(cue.get("start") or 0.0)
+    c_end = max(c_start, float(cue.get("end") or c_start))
+
+    raw_words = cue.get("words")
+    if isinstance(raw_words, list) and raw_words:
+        tokens: list[dict] = []
+        for item in raw_words:
+            if not isinstance(item, dict):
+                continue
+            w_text = _clean_subtitle_text(str(item.get("word") or item.get("text") or ""))
+            if not w_text:
+                continue
+            ws = float(item.get("start") if item.get("start") is not None else c_start)
+            we = max(ws, float(item.get("end") if item.get("end") is not None else ws))
+            parts = w_text.split()
+            if len(parts) == 1:
+                tokens.append({"text": parts[0], "start": ws, "end": we})
+            else:
+                tokens.extend(_interpolate_tokens(parts, ws, we))
+        if tokens:
+            return tokens, tokens[0]["start"], max(c_end, tokens[-1]["end"])
+
+    cleaned = _clean_subtitle_text(str(cue.get("text") or ""))
+    if not cleaned:
+        return [], c_start, c_end
+
+    raw_tokens = cleaned.split()
+    wt = cue.get("wt")
+    matches = list(_WORD_RE.finditer(cleaned))
+    if isinstance(wt, list) and matches and len(wt) == len(matches):
+        # Map each whitespace token to the wt entry of the first WORD_RE match inside it.
+        char_pos = 0
+        tok_spans: list[tuple[int, int, str]] = []
+        for tok in raw_tokens:
+            idx = cleaned.find(tok, char_pos)
+            tok_spans.append((idx, idx + len(tok), tok))
+            char_pos = idx + len(tok)
+        tokens = []
+        m_idx = 0
+        last_t = c_start
+        for ts, te, tok in tok_spans:
+            while m_idx < len(matches) and matches[m_idx].end() <= ts:
+                m_idx += 1
+            if m_idx < len(matches) and matches[m_idx].start() < te:
+                s, e = float(wt[m_idx][0]), float(wt[m_idx][1])
+                last_t = max(s, e)
+                tokens.append({"text": tok, "start": s, "end": max(s, e)})
+            else:
+                tokens.append({"text": tok, "start": last_t, "end": last_t})
+        return tokens, c_start, c_end
+
+    return _interpolate_tokens(raw_tokens, c_start, c_end), c_start, c_end
+
+
+def _dedup_overlap(prev_tokens: list[dict], cur_tokens: list[dict], prev_end: float, cur_start: float) -> list[dict]:
+    """Remove rolling-caption overlap where cur_tokens begins with a suffix of prev_tokens."""
+    if not prev_tokens or not cur_tokens:
+        return cur_tokens
+    prev_norm = [_norm_word(t["text"]) for t in prev_tokens]
+    cur_norm = [_norm_word(t["text"]) for t in cur_tokens]
+    if prev_norm == cur_norm:
+        return []
+    max_k = min(len(prev_norm), len(cur_norm))
+    for k in range(max_k, 0, -1):
+        if prev_norm[-k:] == cur_norm[:k]:
+            if k >= 2 or cur_start < prev_end - 0.05:
+                return cur_tokens[k:]
+            break
+    return cur_tokens
+
+
+def _buf_chars(buf: list[dict]) -> int:
+    if not buf:
+        return 0
+    return sum(len(t["text"]) for t in buf) + len(buf) - 1
+
+
+def _find_soft_split(buf: list[dict]) -> int | None:
+    """Search backwards in buf for the nearest soft break (comma/clause conjunction) leaving >= 3 words."""
+    n = len(buf)
+    if n < 4:
+        return None
+    for idx in range(n - 2, 1, -1):
+        if _is_soft_punct(buf[idx]["text"]):
+            return idx + 1
+        if idx >= 3 and _norm_word(buf[idx]["text"]) in _SOFT_CONJUNCTIONS:
+            return idx
+    return None
+
+
+def _build_merged_cue(tokens: list[dict]) -> dict:
+    text_parts: list[str] = []
+    spans: list[tuple[int, int, float, float]] = []
+    pos = 0
+    prev_t = float(tokens[0]["start"])
+    words_out: list[dict] = []
+    for t in tokens:
+        ws = max(prev_t, float(t["start"]))
+        we = max(ws, float(t["end"]))
+        prev_t = ws
+        tok_text = t["text"]
+        if text_parts:
+            pos += 1  # space separator
+        spans.append((pos, pos + len(tok_text), ws, we))
+        text_parts.append(tok_text)
+        pos += len(tok_text)
+        words_out.append({"word": tok_text, "start": round(ws, 2), "end": round(we, 2)})
+
+    text = " ".join(text_parts)
+    wt: list[list[float]] = []
+    for m in _WORD_RE.finditer(text):
+        owner = next((sp for sp in spans if sp[0] <= m.start() < sp[1]), spans[-1])
+        wt.append([round(owner[2], 2), round(owner[3], 2)])
+
+    c_start = round(tokens[0]["start"], 3)
+    c_end = round(max(c_start, tokens[-1]["end"]), 3)
+    return {"start": c_start, "end": c_end, "text": text, "wt": wt, "words": words_out}
+
+
+def merge_subtitle_cues(
+    cues: list[dict],
+    max_words: int = 25,
+    max_chars: int = 180,
+    max_duration: float = 12.0,
+    pause_gap: float = 1.2,
+) -> list[dict]:
+    """Clean noise, unify word-level timestamps, and merge/split cues into natural sentences."""
+    if not cues:
+        return []
+
+    stream: list[dict] = []
+    prev_cue_tokens: list[dict] = []
+    prev_cue_end = 0.0
+    for cue in cues:
+        toks, c_start, c_end = _extract_cue_tokens(cue)
+        if not toks:
+            continue
+        toks = _dedup_overlap(prev_cue_tokens, toks, prev_cue_end, c_start)
+        if not toks:
+            prev_cue_end = max(prev_cue_end, c_end)
+            continue
+        stream.extend(toks)
+        prev_cue_tokens = toks
+        prev_cue_end = max(prev_cue_end, c_end)
+
+    if not stream:
+        return []
+
+    sentences: list[list[dict]] = []
+    buf: list[dict] = []
+
+    for tok in stream:
+        if buf and tok["start"] - buf[-1]["end"] >= pause_gap:
+            sentences.append(buf)
+            buf = []
+
+        buf.append(tok)
+
+        if _is_strong_sentence_end(tok["text"]):
+            sentences.append(buf)
+            buf = []
+            continue
+
+        while buf and (
+            len(buf) > max_words
+            or _buf_chars(buf) > max_chars
+            or (buf[-1]["end"] - buf[0]["start"]) > max_duration
+        ):
+            if len(buf) == 1:
+                sentences.append(buf)
+                buf = []
+                break
+            split_at = _find_soft_split(buf)
+            if split_at is None:
+                split_at = len(buf) - 1
+            sentences.append(buf[:split_at])
+            buf = buf[split_at:]
+
+    if buf:
+        sentences.append(buf)
+
+    # Merge tiny non-terminal fragments (1-2 words) into an adjacent cue when safe.
+    merged: list[list[dict]] = []
+    idx = 0
+    while idx < len(sentences):
+        cur = sentences[idx]
+        is_tiny = len(cur) <= 2 and not _is_strong_sentence_end(cur[-1]["text"])
+        if is_tiny and merged:
+            prev = merged[-1]
+            combined = prev + cur
+            if (
+                not _is_strong_sentence_end(prev[-1]["text"])
+                and cur[0]["start"] - prev[-1]["end"] < pause_gap
+                and len(combined) <= max_words
+                and _buf_chars(combined) <= max_chars
+                and (combined[-1]["end"] - combined[0]["start"]) <= max_duration
+            ):
+                merged[-1] = combined
+                idx += 1
+                continue
+        if is_tiny and idx + 1 < len(sentences):
+            nxt = sentences[idx + 1]
+            combined = cur + nxt
+            if (
+                nxt[0]["start"] - cur[-1]["end"] < pause_gap
+                and len(combined) <= max_words
+                and _buf_chars(combined) <= max_chars
+                and (combined[-1]["end"] - combined[0]["start"]) <= max_duration
+            ):
+                sentences[idx + 1] = combined
+                idx += 1
+                continue
+        merged.append(cur)
+        idx += 1
+
+    return [_build_merged_cue(s) for s in merged if s]

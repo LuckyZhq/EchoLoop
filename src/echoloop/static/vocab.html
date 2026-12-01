@@ -29,12 +29,18 @@
     <span class="select-wrap"><select class="btn" id="sourceFilter" aria-label="来源"></select></span>
     <span class="muted" id="count"></span>
   </div>
+  <div class="section-h vocab-filters" id="articleFilterNotice" hidden>
+    <span>正在查看本篇生词</span>
+    <a class="btn" id="articleFilterLink">返回文章</a>
+    <button type="button" class="btn" id="clearArticleFilter">查看全部生词</button>
+  </div>
   <div class="vlist" id="list"></div>
   </main>
 </div>
 <script src="/static/common.js"></script>
 <script>
 let items = [], status = "all", source = "all";
+let article = new URLSearchParams(location.search).get("article") || "";
 const SOURCE_LABEL = { video: "视频", article: "文章", saved: "收藏", marked: "标记认识", core: "高频核心词", cet4: "四级", cet6: "六级",
   ky: "考研", ielts: "雅思", toefl: "托福" };
 const STATUS_LABEL = { learning: "学习中", known: "已掌握", unseen: "未开始" };
@@ -61,15 +67,44 @@ function playClip(clip) {
   else go();
 }
 function shownItems() {
-  return items.filter(v => (status === "all" || v.status === status) && (source === "all" || (v.sources || []).includes(source)));
+  return items.filter(v => (!article || v.articleId === article) && (status === "all" || v.status === status) && (source === "all" || (v.sources || []).includes(source)));
 }
 function renderSources() {
   const used = [...new Set(items.flatMap(v => v.sources || []))];
   $("#sourceFilter").replaceChildren(new Option("全部来源", "all"), ...used.map(s => new Option(SOURCE_LABEL[s] || s, s)));
   $("#sourceFilter").value = used.includes(source) ? source : "all";
 }
+function formatSourceTitle(title) {
+  const t = String(title || "").trim();
+  if (!t) return "";
+  return t.startsWith("《") ? esc(t) : `《${esc(t)}》`;
+}
+function sourceHtml(v) {
+  const hasLiveArticle = Boolean(v.articleId && !v.articleGone);
+  const hasLiveVideo = Boolean(v.videoId && !v.videoGone);
+  const covered = new Set();
+  if (v.articleId) covered.add("article");
+  if (v.videoId) covered.add("video");
+  let primary = "";
+  if (hasLiveArticle && (v.sourceKind === "article" || !hasLiveVideo)) {
+    const label = formatSourceTitle(v.sourceTitle) || "原文章";
+    primary = `文章 · <a class="source-jump" href="/reading/${encodeURIComponent(v.articleId)}#s${v.sentenceIndex || 0}">${label} ↗</a>`;
+  } else if (hasLiveVideo) {
+    const label = formatSourceTitle(v.sourceTitle) || "原视频";
+    primary = `视频 · <a class="source-jump" href="/player/${encodeURIComponent(v.videoId)}?t=${v.time || 0}">${label} ↗</a>`;
+  } else if (v.articleId && v.articleGone) {
+    primary = "文章（已删除）";
+  } else if (v.videoId && v.videoGone) {
+    primary = "视频（已删除）";
+  }
+  const extra = (v.sources || []).filter(s => !covered.has(s)).map(s => esc(SOURCE_LABEL[s] || s));
+  const parts = primary ? [primary, ...extra] : (v.sources || []).map(s => esc(SOURCE_LABEL[s] || s));
+  return `来源：${parts.join(" · ")}`;
+}
 function render() {
   const shown = shownItems();
+  $("#articleFilterNotice").hidden = !article;
+  if (article) $("#articleFilterLink").href = `/reading/${encodeURIComponent(article)}`;
   $("#count").textContent = `${shown.length} 个`;
   $("#list").innerHTML = shown.length ? shown.map(v => `
     <div class="vitem">
@@ -78,22 +113,22 @@ function render() {
           ${v.type === "phrase" ? `<span class="badge phrase">短语</span>` : ""}
           <span class="status-badge ${v.status}">${STATUS_LABEL[v.status]}</span>
           <span class="vocab-srs">${srsLabel(v)}</span></div>
-        ${v.zh ? `<div>${esc(v.zh)}</div>` : ""}
+        ${v.zh ? `<div class="vocab-zh">${formatMeaningHtml(v.zh)}</div>` : ""}
         ${v.note ? `<div style="color:var(--muted);font-size:13px">${esc(v.note)}</div>` : ""}
-        <div class="source-tags">来源：${(v.sources || []).map(s => esc(SOURCE_LABEL[s] || s)).join(" · ")}</div>
+        <div class="source-tags">${sourceHtml(v)}</div>
       </div>
       <div class="ops">
         <button class="iconbtn" data-speak="${esc(v.en)}" aria-label="发音" title="发音">${iconSvg("speak")}</button>
         ${v.clip ? `<button class="iconbtn" data-clip="${esc(v.en)}" title="播放原句的原声">${iconSvg("headphones")} 原声</button>` : ""}
         ${v.videoId && !v.videoGone ? `<a class="iconbtn" href="/player/${encodeURIComponent(v.videoId)}?t=${v.time}">${iconSvg("play")} 原句</a>` : ""}
-        ${v.articleId ? `<a class="iconbtn" href="/reading/${encodeURIComponent(v.articleId)}#s${v.sentenceIndex || 0}">${iconSvg("article")} 原文</a>` : ""}
+        ${v.articleId && !v.articleGone ? `<a class="iconbtn" href="/reading/${encodeURIComponent(v.articleId)}#s${v.sentenceIndex || 0}">${iconSvg("article")} 原文</a>` : ""}
         ${v.status === "known"
           ? `<button class="iconbtn" data-known="${esc(v.en)}" data-on="0" title="重新开始复习这个词">取消认识</button>`
           : `<button class="iconbtn" data-known="${esc(v.en)}" data-on="1" title="不再复习，也不再标为难词">${iconSvg("check")} 认识</button>`}
         <button class="iconbtn" data-del="${esc(v.en)}">删除</button>
       </div>
       ${v.sentence ? `<div class="sent">${esc(v.sentence)}<br>${esc(v.sentenceZh || "")}</div>` : ""}
-    </div>`).join("") : `<div class="empty">这里暂时没有词。在视频、文章里点单词再点「收藏」，或者选一本词书。</div>`;
+    </div>`).join("") : `<div class="empty">${article ? "本篇暂无符合条件的生词。" : "这里暂时没有词。在视频、文章里点单词再点「收藏」，或者选一本词书。"}</div>`;
 }
 async function load() { items = await api("/api/vocab"); renderSources(); render(); }
 document.addEventListener("click", async e => {
@@ -116,6 +151,13 @@ document.addEventListener("click", async e => {
   }
 });
 $("#sourceFilter").onchange = () => { source = $("#sourceFilter").value; render(); };
+$("#clearArticleFilter").onclick = () => {
+  article = "";
+  const url = new URL(location.href);
+  url.searchParams.delete("article");
+  history.replaceState(history.state, "", url);
+  render();
+};
 $("#csv").onclick = () => {
   const q = s => `"${String(s ?? "").replace(/"/g, '""')}"`;
   const rows = [["英文", "音标", "中文", "说明", "例句", "例句翻译"], ...shownItems().map(v => [v.en, v.phonetic, v.zh, v.note, v.sentence, v.sentenceZh])];

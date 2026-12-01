@@ -4,7 +4,7 @@ const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
 const preferenceOptions = {
   appearance: [["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]],
-  colorScheme: [["slate", "靛青蓝"], ["emerald", "松石绿"], ["amber", "暖琥珀"], ["plum", "暮紫灰"]],
+  colorScheme: [["ink", "素墨金"], ["slate", "靛青蓝"], ["emerald", "松石绿"], ["amber", "暖琥珀"], ["plum", "暮紫灰"]],
   readingFont: [["serif", "经典衬线"], ["sans", "现代无衬线"], ["book", "书卷衬线"], ["mono", "等宽清晰"]],
   eyeCarePalette: [["parchment", "暖米纸"], ["sage", "豆沙绿"], ["sepia", "复古羊皮"], ["gray", "柔灰纸"]],
   nowColor: [["green", "淡绿"], ["yellow", "淡黄"], ["blue", "淡蓝"]],
@@ -13,10 +13,13 @@ const preferenceOptions = {
   vocabLevel: [["5.5", "5.5 及以下"], ["6", "6 分"], ["6.5", "6.5 分"], ["7", "7 分"], ["7.5", "7.5 及以上"], ["general", "不限考纲"]],
   voice: [["us", "美式 · 四六级"], ["uk", "英式 · 雅思"], ["uk-male", "英式男声 · 雅思"], ["au", "澳式"]],
   ttsEngine: [["neural", "神经语音"], ["system", "系统语音"]],
+  csAccent: [["en-US", "美式发音 (en-US)"], ["en-GB", "英式发音 (en-GB)"]],
+  csStyle: [["careful", "慢速精读 (careful)"], ["natural", "自然中速 (natural)"], ["casual", "快速口语 (casual)"]],
+  csDisplay: [["learner", "教学易读音标 (learner)"], ["ipa", "严格国际音标 (IPA)"]],
 };
 const preferenceDefaults = {
   appearance: "system",
-  colorScheme: "slate",
+  colorScheme: "ink",
   readingFont: "serif",
   eyeCarePalette: "parchment",
   textSize: "1",
@@ -33,6 +36,10 @@ const preferenceDefaults = {
   nowColor: "green",
   voice: "us",
   ttsEngine: "neural",
+  pageTurnAnim: true,
+  csAccent: "en-US",
+  csStyle: "natural",
+  csDisplay: "learner",
 };
 
 // Continuous preferences: [min, max]. Stored as a string number.
@@ -71,22 +78,36 @@ function applyAppearance() {
 
 applyAppearance();
 systemAppearance.addEventListener("change", applyAppearance);
-window.addEventListener("pageshow", applyAppearance);
+window.addEventListener("pageshow", () => {
+  applyAppearance();
+  applySidebarCollapsed(storedFlag("sidebarCollapsed"));
+});
 window.addEventListener("storage", event => {
   if (event.key === null || ["appearance", "textSize", "nowColor", "colorScheme", "readingFont", "eyeCarePalette"].includes(event.key)) applyAppearance();
+  if (event.key === null || event.key === "sidebarCollapsed") applySidebarCollapsed(storedFlag("sidebarCollapsed"));
 });
 
 const workspaceNav = $(".workspace-nav");
 // Sidebar: the brand opens the home page; study tools are grouped by skill.
 const NAV_GROUPS = [
-  ["listen", "听力", [["/listening", "视频精听", "import"], ["/mistakes", "错句本", "mistakes"]]],
-  ["words", "单词", [["/review", "单词", "review"]]],
-  ["read", "阅读", [["/reading", "文章精读", "reading"]]],
-  ["speak", "口语", [["/speaking", "口语练习", "speaking"]]],
-  ["write", "写作", [["/writing", "写作与翻译", "writing"]]],
+  ["input", "精听精读", [
+    ["/listening", "视频精听", "import"],
+    ["/reading", "文章精读", "reading"],
+    ["/knowledge", "语音知识", "knowledge"],
+  ]],
+  ["words", "词句积累", [
+    ["/review", "今日复习", "review"],
+    ["/vocab", "单词短语", "bookmark"],
+    ["/sentences", "金句摘录", "sentences"],
+    ["/wordbook", "词书", "wordbook"],
+  ]],
+  ["output", "口语写作", [
+    ["/speaking", "口语练习", "speaking"],
+    ["/writing", "写作与翻译", "writing"],
+  ]],
 ];
-// 单词 is one entry with four tabs; every word page shows them (in the element with id="wordTabs").
-const WORD_TABS = [["/review", "今日复习"], ["/wordbook", "词书"], ["/vocab", "我的生词"], ["/sentences", "句子收藏"]];
+// 单词区共有四个标签页；各单词/句库页面顶部统一展示在 #wordTabs 中。
+const WORD_TABS = [["/review", "今日复习"], ["/wordbook", "词书"], ["/vocab", "单词短语"], ["/sentences", "金句摘录"]];
 function renderWordTabs() {
   const nav = $("#wordTabs");
   if (!nav) return;
@@ -97,12 +118,38 @@ renderWordTabs();
 function storedFlag(key) { try { return localStorage.getItem(key) === "1"; } catch { return false; } }
 function storeFlag(key, on) { try { localStorage.setItem(key, on ? "1" : "0"); } catch { /* private mode */ } }
 
+function applySidebarCollapsed(collapsed) {
+  const on = Boolean(collapsed);
+  const changed = document.documentElement.dataset.sidebarCollapsed !== (on ? "1" : "0");
+  document.documentElement.dataset.sidebarCollapsed = on ? "1" : "0";
+  const workspace = $(".workspace");
+  if (workspace) workspace.classList.toggle("sidebar-collapsed", on);
+  const toggle = $("#sidebarToggle");
+  if (toggle) toggle.setAttribute("aria-expanded", String(!on));
+  const expand = $("#sidebarExpand");
+  if (expand) {
+    expand.hidden = !on;
+    expand.setAttribute("aria-expanded", String(!on));
+  }
+  if (changed) window.dispatchEvent(new CustomEvent("sidebarchange", { detail: { collapsed: on } }));
+}
+
+function setSidebarCollapsed(collapsed, moveFocus = false) {
+  const on = Boolean(collapsed);
+  storeFlag("sidebarCollapsed", on);
+  applySidebarCollapsed(on);
+  if (moveFocus) {
+    (on ? $("#sidebarExpand") : $("#sidebarToggle"))?.focus({ preventScroll: true });
+  }
+}
+
 if (workspaceNav) {
+  if (!workspaceNav.id) workspaceNav.id = "sideNav";
   let current = location.pathname;
+  if (current === "/home.html") current = "/";
   if (current.startsWith("/player/") || current === "/index.html") current = "/listening";
   if (current.startsWith("/reading/")) current = "/reading";
   if (current === "/level") current = "/goals";
-  if (["/wordbook", "/vocab", "/sentences"].includes(current)) current = "/review";
   const link = (href, label, icon) => `
     <a class="workspace-link" href="${href}"${href === current ? ' aria-current="page"' : ""}>
       <span class="nav-icon nav-${icon}" aria-hidden="true"></span><span>${label}</span>
@@ -110,9 +157,19 @@ if (workspaceNav) {
       ${icon === "review" ? '<span class="nav-badge" id="reviewBadge" hidden></span>' : ""}
     </a>`;
   const collapsed = storedFlag("recentCollapsed");
+  const sidebarCollapsed = storedFlag("sidebarCollapsed");
   workspaceNav.innerHTML = `
-    <a class="workspace-label" href="/"${current === "/" ? ' aria-current="page"' : ""} title="首页">
-      <span class="workspace-mark" aria-hidden="true"></span><span>EchoLoop</span></a>
+    <div class="workspace-brand">
+      <a class="workspace-label" href="/"${current === "/" ? ' aria-current="page"' : ""} title="首页">
+        <span class="workspace-mark" aria-hidden="true"></span><span>EchoLoop</span></a>
+      <button type="button" class="sidebar-toggle" id="sidebarToggle" aria-label="收起侧边栏" aria-controls="${esc(workspaceNav.id)}" aria-keyshortcuts="Control+\\ Meta+\\" aria-expanded="${!sidebarCollapsed}" title="收起侧边栏 (⌘\\)">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m16 9-3 3 3 3"/></svg>
+      </button>
+    </div>
+    <button type="button" class="workspace-search" aria-label="全局搜索" aria-keyshortcuts="Control+K Meta+K">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
+      <span class="workspace-search-label">全局搜索</span><kbd aria-hidden="true">Ctrl K</kbd>
+    </button>
     <a class="goal-card" href="/goals"${current === "/goals" ? ' aria-current="page"' : ""}>
       <span class="goal-card-head"><span class="goal-card-icon" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg></span><b>我的目标</b></span>
       <span class="goal-card-line" id="goalLine">定一个目标分数</span>
@@ -132,6 +189,40 @@ if (workspaceNav) {
       <div class="recent-list" id="recentList"${collapsed ? " hidden" : ""}></div>
     </section>
     <div class="workspace-footer">${link("/settings", "设置", "settings")}</div>`;
+  const workspace = workspaceNav.closest(".workspace");
+  let expandBtn = $("#sidebarExpand");
+  if (workspace && !expandBtn) {
+    expandBtn = document.createElement("button");
+    expandBtn.type = "button";
+    expandBtn.id = "sidebarExpand";
+    expandBtn.className = "sidebar-expand";
+    expandBtn.setAttribute("aria-label", "展开侧边栏");
+    expandBtn.setAttribute("aria-controls", workspaceNav.id);
+    expandBtn.setAttribute("aria-keyshortcuts", "Control+\\ Meta+\\");
+    expandBtn.title = "展开侧边栏 (⌘\\)";
+    expandBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/><path d="m14 9 3 3-3 3"/></svg>';
+    workspace.appendChild(expandBtn);
+  }
+  applySidebarCollapsed(sidebarCollapsed);
+  $("#sidebarToggle").addEventListener("click", () => setSidebarCollapsed(true, true));
+  expandBtn?.addEventListener("click", () => setSidebarCollapsed(false, true));
+  const searchModule = import("/static/js/shared/search.js");
+  const searchButton = $(".workspace-search");
+  if (/Mac|iPhone|iPad/.test(navigator.platform)) $("kbd", searchButton).textContent = "⌘ K";
+  searchButton.addEventListener("click", () => searchModule.then(({ openSearch }) => openSearch()));
+  document.addEventListener("keydown", event => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      if (!event.repeat) searchModule.then(({ toggleSearch }) => toggleSearch());
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (event.key === "\\" || event.code === "Backslash")) {
+      if (event.target.closest?.("input, textarea, select, [contenteditable]") || event.target?.isContentEditable) return;
+      event.preventDefault();
+      if (!event.repeat) setSidebarCollapsed(!storedFlag("sidebarCollapsed"));
+    }
+  });
   $(".recent-toggle").addEventListener("click", event => {
     const open = event.currentTarget.getAttribute("aria-expanded") !== "true";
     event.currentTarget.setAttribute("aria-expanded", open);
@@ -148,13 +239,17 @@ async function refreshSidebar() {
   let info;
   try { info = await api("/api/sidebar"); } catch { return; }
   const badge = $("#mistakeBadge");
-  badge.hidden = !info.mistakes;
-  badge.textContent = info.mistakes > 99 ? "99+" : info.mistakes;
-  badge.title = `${info.mistakes} 句待重练`;
+  if (badge) {
+    badge.hidden = !info.mistakes;
+    badge.textContent = info.mistakes > 99 ? "99+" : info.mistakes;
+    badge.title = `${info.mistakes} 句待重练`;
+  }
   const reviewBadge = $("#reviewBadge");
-  reviewBadge.hidden = !info.review;
-  reviewBadge.textContent = info.review > 99 ? "99+" : info.review;
-  reviewBadge.title = `${info.review} 个词待复习`;
+  if (reviewBadge) {
+    reviewBadge.hidden = !info.review;
+    reviewBadge.textContent = info.review > 99 ? "99+" : info.review;
+    reviewBadge.title = `${info.review} 个词待复习`;
+  }
   const g = info.goal;
   if (g) {
     $("#goalLine").textContent = g.current === null && g.target === null ? "定一个目标分数"
@@ -206,6 +301,68 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
+const POS_GROUP_MAP = {
+  n: "n", pl: "n",
+  v: "v", vt: "v", vi: "v", aux: "v", modal: "v", "link-v": "v",
+  a: "adj", adj: "adj",
+  ad: "adv", adv: "adv",
+  prep: "prep",
+  conj: "conj",
+  pron: "pron", art: "pron", det: "pron",
+  num: "other", int: "other", abbr: "other",
+};
+const POS_TOKEN_PATTERN = "(?:link-v|modal|pron|prep|conj|abbr|adv|adj|aux|art|num|int|det|vt|vi|pl|ad|n|v|a)\\.";
+const POS_SPLIT_RE = new RegExp(`(?:\\s+|[;；]\\s*)(?=${POS_TOKEN_PATTERN}(?:\\s|$))`, "gi");
+const POS_LINE_RE = new RegExp(`^(${POS_TOKEN_PATTERN})\\s*(.*)$`, "i");
+
+function posGroup(pos) {
+  const key = String(pos || "").trim().toLowerCase().replace(/\.+$/, "");
+  return POS_GROUP_MAP[key] || "other";
+}
+
+function posTagHtml(pos) {
+  const raw = String(pos || "").trim();
+  if (!raw) return "";
+  return `<span class="pos-tag" data-pos="${posGroup(raw)}">${esc(raw)}</span>`;
+}
+
+function cleanMeaningBody(str) {
+  const trimmed = String(str || "").trim().replace(/[;；\s]+$/g, "");
+  if (!trimmed) return "";
+  if (/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(trimmed)) {
+    return trimmed.replace(/\s*[;；]+\s*/g, "；").replace(/^；+|；+$/g, "");
+  }
+  return trimmed.replace(/\s*;\s*/g, "; ");
+}
+
+function formatMeaningHtml(text) {
+  const raw = String(text ?? "").trim();
+  if (!raw) return "";
+  const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  const segments = [];
+  for (const line of lines) {
+    for (const part of line.split(POS_SPLIT_RE)) {
+      const trimmed = part.trim();
+      if (trimmed) segments.push(trimmed);
+    }
+  }
+  let hasPos = false;
+  const rows = segments.map(seg => {
+    const m = POS_LINE_RE.exec(seg);
+    if (!m) return { pos: "", body: cleanMeaningBody(seg) || seg };
+    hasPos = true;
+    return { pos: m[1], body: cleanMeaningBody(m[2]) };
+  });
+  if (!hasPos) {
+    const plain = rows.map(r => esc(r.body)).join("<br>");
+    return `<div class="meaning-plain">${plain}</div>`;
+  }
+  return `<div class="meaning-list">${rows.map(r => {
+    if (!r.pos) return `<div class="meaning-plain">${esc(r.body)}</div>`;
+    return `<div class="meaning-row">${posTagHtml(r.pos)}${r.body ? `<span class="meaning-text">${esc(r.body)}</span>` : ""}</div>`;
+  }).join("")}</div>`;
+}
+
 function fmtTime(t) {
   t = Math.max(0, Math.floor(t || 0));
   const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
@@ -233,10 +390,12 @@ function renderMarked(text, marks = []) {
     let html = "", end = 0;
     for (const match of s.matchAll(WORD_RE)) {
       const word = esc(match[0]);
-      const lookupWord = esc(match[0].replaceAll("’", "'"));
+      const rawLookup = match[0].replaceAll("’", "'");
+      const isLearning = learningVocab.has(rawLookup.toLowerCase());
+      const lookupWord = esc(rawLookup);
       html += esc(s.slice(end, match.index)) + (inMark
-        ? `<span data-k="${k++}">${word}</span>`
-        : `<span class="w" data-w="${lookupWord}" data-k="${k++}">${word}</span>`);
+        ? `<span${isLearning ? ' class="is-learning"' : ""} data-k="${k++}">${word}</span>`
+        : `<span class="w${isLearning ? " is-learning" : ""}" data-w="${lookupWord}" data-k="${k++}">${word}</span>`);
       end = match.index + match[0].length;
     }
     return html + esc(s.slice(end));
@@ -288,9 +447,11 @@ function renderInterlinear(text, marks = [], gloss = [], seg = []) {
     const [, attach, rest] = text.slice(e, next).match(/^(\S*)\s*([\s\S]*?)\s*$/);
     const si = segAt(s, e);
     const mark = markAt(s, e);
+    const rawLookup = m[0].replaceAll("’", "'");
+    const isLearning = learningVocab.has(rawLookup.toLowerCase());
     let word = mark
-      ? `<mark class="${mark.type}" data-key="${esc(mark.key)}"><span data-k="${k}">${esc(m[0])}</span></mark>`
-      : `<span class="w" data-w="${esc(m[0].replaceAll("’", "'"))}" data-k="${k}">${esc(m[0])}</span>`;
+      ? `<mark class="${mark.type}" data-key="${esc(mark.key)}"><span${isLearning ? ' class="is-learning"' : ""} data-k="${k}">${esc(m[0])}</span></mark>`
+      : `<span class="w${isLearning ? " is-learning" : ""}" data-w="${esc(rawLookup)}" data-k="${k}">${esc(m[0])}</span>`;
     word += esc(attach);
     if (si >= 0 && group && group.id === si) group.html += " " + word;
     else {
@@ -441,7 +602,7 @@ async function toggleSentence(btn, payload) {
   const id = savedSentences.get(payload.text);
   try {
     if (id) { await api(`/api/sentences/${id}`, { method: "DELETE" }); savedSentences.delete(payload.text); toast("已取消收藏这句"); }
-    else { const s = await api("/api/sentences", { method: "POST", body: payload }); savedSentences.set(payload.text, s.id); toast("已收藏到「句子收藏」"); }
+    else { const s = await api("/api/sentences", { method: "POST", body: payload }); savedSentences.set(payload.text, s.id); toast("已收入「金句摘录」"); }
   } catch (e) { return toast(e.message); }
   showSentenceSaved(btn, savedSentences.has(payload.text));
 }
@@ -449,6 +610,7 @@ async function toggleSentence(btn, payload) {
 // ---- Word and phrase cards, the lookup popover and 收藏: shared by the player and the article reader.
 // Each page has a <div class="pop" id="pop"> and passes the sentence (cue) a card belongs to.
 const savedWords = new Set();  // lower-case English of everything in 收藏词句
+const learningVocab = new Map(); // lower-case English -> vocab item (status !== "known")
 const lookedUp = new Map();    // "w:word" → card for a word looked up in the dictionary
 
 async function loadSavedWords() {
@@ -456,14 +618,27 @@ async function loadSavedWords() {
   try {
     const vocab = await api("/api/vocab");
     savedWords.clear();
-    for (const v of vocab) if (v.status === "learning") savedWords.add(v.en.toLowerCase());
+    learningVocab.clear();
+    for (const v of vocab) {
+      if (v.status === "learning") {
+        const k = v.en.toLowerCase();
+        savedWords.add(k);
+        learningVocab.set(k, v);
+      }
+    }
   } catch { /* keep the last known state */ }
 }
 
 function saveKey(n) { return (n.type === "phrase" ? "p:" : "w:") + n.en; }
 
 function noteHtml(n, cueIndex, { bare = false, k = null } = {}) {
-  const isSaved = savedWords.has(n.en.toLowerCase());
+  const lower = n.en.toLowerCase();
+  const isSaved = savedWords.has(lower);
+  const learningItem = learningVocab.get(lower);
+  const reps = learningItem?.srs?.reps || 0;
+  const learningMeta = learningItem
+    ? `<div class="learning-meta">在学词 · ${reps > 0 ? `已复习 ${reps} 次` : "待复习"}</div>`
+    : "";
   return `<div class="note ${n.type}"${bare ? ' style="border:0;padding:0"' : ""}>
     <div class="h"><b>${esc(n.en)}</b>${n.phonetic ? `<span class="ph">/${esc(n.phonetic)}/</span>` : ""}
       <span class="badge ${n.type}">${n.type === "phrase" ? "重点短语" : "查词"}</span>
@@ -472,7 +647,8 @@ function noteHtml(n, cueIndex, { bare = false, k = null } = {}) {
         ${n.type === "word" && !n.lookup ? `<button class="iconbtn" data-known="${esc(n.lemma || n.en)}" title="以后不再标出这个词">✓ 认识</button>` : ""}
         <button class="iconbtn ${isSaved ? "saved" : ""}" data-save="${esc(saveKey(n))}" data-cue="${cueIndex}" data-label="收藏" data-label-on="已收藏"${k === null ? "" : ` data-k="${k}"`}>${starSvg(isSaved)}<span>${isSaved ? "已收藏" : "收藏"}</span></button>
       </span></div>
-    <div class="zh">${esc(n.zh || "（词典里没有找到）")}</div>
+    <div class="zh">${formatMeaningHtml(n.zh || "（词典里没有找到）")}</div>
+    ${learningMeta}
     ${(() => { const tags = scopeTags(n); return tags.length ? `<div class="tagrow">${tags.map(t => `<span class="exam-tag" data-tag="${esc(t)}">${esc(t)}</span>`).join("")}</div>` : ""; })()}
   </div>`;
 }
@@ -544,10 +720,12 @@ async function toggleSaved(btn, cue, source, entry = null) {
   try {
     if (savedWords.has(k)) {
       await api(`/api/vocab/${encodeURIComponent(k)}`, { method: "DELETE" });
-      savedWords.delete(k); toast("已取消收藏");
+      savedWords.delete(k); learningVocab.delete(k); toast("已取消收藏");
     } else {
       await api("/api/vocab", { method: "POST", body: { ...n, key, sentence: cue.text, sentenceZh: cue.zh, spans: savedSpans(cue, key, btn), ...source } });
-      savedWords.add(k); toast("已收藏");
+      savedWords.add(k);
+      learningVocab.set(k, { ...n, status: "learning", srs: learningVocab.get(k)?.srs || null });
+      toast("已收藏");
     }
     const on = savedWords.has(k);
     for (const b of $$("[data-save]")) {

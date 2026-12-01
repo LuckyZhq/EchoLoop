@@ -4,14 +4,22 @@ Shrinking re-encodes with the Mac's hardware H.264 encoder (VideoToolbox), or x2
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
+import time
+from functools import lru_cache
 from pathlib import Path
 
-from .config import ARTICLES_DIR, LIBRARY_DIR
+from .config import ARTICLES_DIR, DATA_DIR, LIBRARY_DIR
+
+CONNECTED_SPEECH_CACHE_PATH = DATA_DIR / "connected_speech_cache.sqlite3"
+_connected_speech_lock = threading.RLock()
 
 # Target video bitrates. Speech videos stay sharp at these rates; audio is copied unchanged.
 SHRINK_MODES = {"720": ("720p", 1400), "480": ("480p", 700), "audio": ("只保留音频", 0)}
@@ -137,3 +145,62 @@ def shrink(vdir: Path, mode: str, progress=lambda p: None, log=lambda m: None) -
         src.unlink(missing_ok=True)          # e.g. video.mp4 after keeping only video.m4a
     log(f"完成：{before / 1e6:.0f} MB → {after / 1e6:.0f} MB")
     return {"before": before, "after": after}
+
+
+@lru_cache(maxsize=1)
+def connected_speech_cache_revision() -> str:
+    """Freeze asset identity for this process, alongside the predictor revision."""
+    from .connected_speech import assets
+
+    parts = ["predictor-1.2"]
+    for path in (assets.CMU_PATH, assets.BRITISH_PATH, assets.HOMOGRAPH_PATH, assets.WEIGHTS_PATH):
+        try:
+            info = path.stat()
+            parts.append(f"{path.name}:{info.st_size}:{info.st_mtime_ns}")
+        except OSError:
+            parts.append(f"{path.name}:missing")
+    return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
+def connected_speech_cache_key(text: str, accent: str, style: str, display_mode: str) -> str:
+    source = f"{text}|{accent}|{style}|{display_mode}|v1"
+    return hashlib.sha256(source.encode("utf-8")).hexdigest()
+
+
+def _connected_speech_connection() -> sqlite3.Connection:
+    CONNECTED_SPEECH_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(CONNECTED_SPEECH_CACHE_PATH, timeout=10)
+    connection.execute("""CREATE TABLE IF NOT EXISTS connected_speech_cache (
+        cache_key TEXT PRIMARY KEY,
+        payload_json TEXT NOT NULL,
+        created_at REAL NOT NULL
+    )""")
+    return connection
+
+
+def get_connected_speech_cache(cache_key: str) -> dict | None:
+    with _connected_speech_lock:
+        connection = _connected_speech_connection()
+        try:
+            row = connection.execute(
+                "SELECT payload_json FROM connected_speech_cache WHERE cache_key = ?", (cache_key,)
+            ).fetchone()
+            return json.loads(row[0]) if row else None
+        except json.JSONDecodeError:
+            return None
+        finally:
+            connection.close()
+
+
+def put_connected_speech_cache(cache_key: str, payload: dict) -> None:
+    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    with _connected_speech_lock:
+        connection = _connected_speech_connection()
+        try:
+            connection.execute(
+                "INSERT OR REPLACE INTO connected_speech_cache(cache_key, payload_json, created_at) VALUES (?, ?, ?)",
+                (cache_key, encoded, time.time()),
+            )
+            connection.commit()
+        finally:
+            connection.close()

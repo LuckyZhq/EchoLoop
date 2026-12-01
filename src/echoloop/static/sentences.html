@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>句子收藏</title>
+<title>金句摘录</title>
 <link rel="stylesheet" href="/static/app.css">
 </head>
 <body>
@@ -14,49 +14,41 @@
     <div>
       <h1>单词</h1>
       <nav class="tabs word-tabs" id="wordTabs" aria-label="单词"></nav>
-      <p>想背下来、写作和口语里能用的整句。在播放器的逐句原文或文章里点句子旁边的星标收藏。句子不进复习，单词才进。</p>
+      <p>想背下来、写作和口语里能用的整句。在播放器的逐句原文或文章里点句子旁边的星标即可收入「金句摘录」。句子不进复习，单词才进。</p>
     </div>
   </header>
-  <div class="section-h"><span class="muted" id="count"></span></div>
+  <div class="sentences-toolbar">
+    <div class="tabs" id="sourceTabs" role="tablist" aria-label="金句来源筛选">
+      <button type="button" class="btn on" data-source="all" aria-pressed="true">全部</button>
+      <button type="button" class="btn" data-source="video" aria-pressed="false">来自视频</button>
+      <button type="button" class="btn" data-source="article" aria-pressed="false">来自文章</button>
+    </div>
+    <input type="search" class="sentences-search" id="searchInput" placeholder="搜索英文、译文或出处..." aria-label="搜索金句">
+    <div class="sentences-toolbar-actions">
+      <span class="muted" id="count"></span>
+      <button type="button" class="btn" id="practiceToggle" aria-pressed="false" hidden>练习模式</button>
+      <button type="button" class="btn" id="exportMdBtn" hidden>⤓ 导出 Markdown</button>
+    </div>
+  </div>
   <div class="vlist" id="list"></div>
   </main>
 </div>
+
+<div class="pop" id="pop"></div>
+<dialog class="app-dialog lesson" id="lesson" aria-labelledby="lessonTitle">
+  <header class="lesson-head">
+    <button type="button" class="lesson-icon" id="lessonReplay" title="播放原句" aria-label="播放原句">▶</button>
+    <h2 id="lessonTitle">句子解析</h2>
+    <button type="button" class="lesson-icon" id="lessonClose" aria-label="关闭句子解析" autofocus>✕</button>
+  </header>
+  <div class="lesson-scroll">
+    <p id="lessonText" lang="en"></p>
+    <p id="lessonZh"></p>
+    <div id="lessonCards" aria-live="polite"></div>
+  </div>
+</dialog>
+
 <script src="/static/common.js"></script>
-<script>
-let items = [];
-const clipAudio = new Audio();
-let clipEnd = null;
-clipAudio.addEventListener("timeupdate", () => { if (clipEnd !== null && clipAudio.currentTime >= clipEnd) { clipAudio.pause(); clipEnd = null; } });
-function playClip(s) {
-  if (!s.media) return speak(s.text, 0.95);
-  const go = () => { clipAudio.currentTime = s.time; clipEnd = s.end; clipAudio.play().catch(() => {}); };
-  if (!clipAudio.src.endsWith(s.media)) { clipAudio.src = s.media; clipAudio.addEventListener("loadedmetadata", go, { once: true }); clipAudio.load(); }
-  else go();
-}
-function render() {
-  $("#count").textContent = items.length ? `${items.length} 句` : "";
-  $("#list").innerHTML = items.length ? items.map(s => `
-    <div class="vitem">
-      <div>
-        <div class="saved-sentence">${esc(s.text)}</div>
-        ${s.zh ? `<div class="muted">${esc(s.zh)}</div>` : ""}
-        ${s.title ? `<div class="source-tags">${esc(s.title)}</div>` : ""}
-      </div>
-      <div class="ops">
-        <button class="iconbtn" data-play="${esc(s.id)}" title="${s.media ? "播放原声" : "朗读"}" aria-label="${s.media ? "播放原声" : "朗读"}">${s.media ? `${iconSvg("headphones")} 原声` : iconSvg("speak")}</button>
-        ${s.media ? `<a class="iconbtn" href="/player/${encodeURIComponent(s.videoId)}?t=${s.time}">${iconSvg("play")} 原句</a>` : ""}
-        ${s.articleId ? `<a class="iconbtn" href="/reading/${encodeURIComponent(s.articleId)}#s${s.sentenceIndex || 0}">${iconSvg("article")} 原文</a>` : ""}
-        <button class="iconbtn" data-del="${esc(s.id)}">删除</button>
-      </div>
-    </div>`).join("") : `<div class="empty">还没有收藏的句子。在播放器右侧的逐句原文里，或文章里每句后面，点星标收藏。</div>`;
-}
-document.addEventListener("click", async e => {
-  const pl = e.target.closest("[data-play]");
-  if (pl) playClip(items.find(s => s.id === pl.dataset.play));
-  const d = e.target.closest("[data-del]");
-  if (d) { await api(`/api/sentences/${encodeURIComponent(d.dataset.del)}`, { method: "DELETE" }); items = items.filter(s => s.id !== d.dataset.del); render(); }
-});
-api("/api/sentences").then(v => { items = v; render(); });
-</script>
+<script type="module" src="/static/js/pages/sentences.js"></script>
 </body>
 </html>

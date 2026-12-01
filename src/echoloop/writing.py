@@ -141,7 +141,16 @@ def instructions(kind: str, lang: str) -> str:
     )
 
 
-def mark(kind: str, prompt: str, essay: str, settings, lang: str, chart: dict | None = None) -> dict:
+def mark(
+    kind: str,
+    prompt: str,
+    essay: str,
+    settings,
+    lang: str,
+    chart: dict | None = None,
+    target_words: list[str] | None = None,
+) -> dict:
+    from . import output_loop
     from .translate import TranslationError, _json_reply, chat
 
     payload = {"task": prompt[:2000], "response": essay[:MAX_CHARS], "words": word_count(essay)}
@@ -166,6 +175,8 @@ def mark(kind: str, prompt: str, essay: str, settings, lang: str, chart: dict | 
            "structure": str(reply.get("structure", ""))[:2000], "rewrite": str(reply.get("rewrite", ""))[:MAX_CHARS]}
     if cet:
         out["scaled"] = _cet_scaled(overall)
+    if target_words:
+        out.update(output_loop.match_target_words(essay, target_words))
     return out
 
 
