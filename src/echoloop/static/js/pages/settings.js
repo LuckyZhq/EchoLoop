@@ -292,6 +292,44 @@ if (storageList) {
   loadStorage().catch(error => { $("#storageTotal").textContent = error.message; });
 }
 
+// ---------- 本地词典（固定朗文，只读状态）
+const mdxList = $("#mdxDictList");
+if (mdxList) {
+  const mdxStatus = $("#mdxDictStatus");
+  const STATUS_LABEL = {
+    ready: "已就绪",
+    unloaded: "待首次查询加载",
+    missing: "文件缺失",
+    error: "加载失败",
+  };
+  async function load() {
+    const r = await api("/api/settings/dictionaries");
+    const d = (r.dictionaries || [])[0];
+    if (!d) {
+      mdxList.textContent = "无法获取词典状态。";
+      return;
+    }
+    if (typeof setMdxAvailable === "function") {
+      setMdxAvailable(d.exists !== false);
+    }
+    const state = d.exists === false ? "missing" : d.status;
+    mdxList.innerHTML = `
+      <div class="storage-item">
+        <div class="storage-info">
+          <span class="storage-title">朗文当代英语词典英汉双解词典</span>
+          <span class="storage-meta">固定路径：${esc(d.path)}</span>
+          ${state === "error" && d.error ? `<span class="storage-meta">${esc(d.error)}</span>` : ""}
+        </div>
+        <span class="storage-meta" data-mdx-state="${esc(state || "unloaded")}">${esc(STATUS_LABEL[state] || STATUS_LABEL.unloaded)}</span>
+      </div>`;
+  }
+  load().catch(error => {
+    mdxList.textContent = "无法获取词典状态。";
+    mdxStatus.textContent = error.message;
+    mdxStatus.classList.add("err");
+  });
+}
+
 const form = $("#translation");
 if (form) {
   const controls = $("#settingsControls");

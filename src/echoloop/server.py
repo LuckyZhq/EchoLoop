@@ -21,6 +21,7 @@ from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlencode, urlpars
 
 from .config import HOST, LIBRARY_DIR, PORT, STATIC_DIR
 from .dictionary import Dictionary
+from . import mdx_dictionary
 from .pipeline import Pipeline, ensure_annotation, list_library
 from . import asr, backup, book_importer, classics, goals, i18n, keep, languages, periodicals, placement, plan, reading, review, network, search, speaking, tts, usage, wordbook, words, writing
 from .settings import load_settings, save_settings, settings_for_engine, settings_from
@@ -364,7 +365,10 @@ def localize(obj, path: str, lang: dict):
 
     def content(value):
         if isinstance(value, dict):
-            return {k: i18n.walk(v, ui) if k in UI_KEYS else content(v) for k, v in value.items()}
+            return {
+                k: (v if k == "mdx" else i18n.walk(v, ui) if k in UI_KEYS else content(v))
+                for k, v in value.items()
+            }
         if isinstance(value, list):
             return [content(v) for v in value]
         if isinstance(value, str):
@@ -568,6 +572,8 @@ def srt_time(t: float) -> str:
 class App:
     def __init__(self):
         self.dic = Dictionary(log=say)  # first run: downloads and indexes the dictionary
+        self.mdx = mdx_dictionary.MdxDictionaryManager()
+        self.mdx.configure(mdx_dictionary.fixed_config())
         merged = words.migrate()  # once: fold vocab.json, the known list and wordbook.json into words.json
         if merged:
             say("单词记录已合并：", str(merged["words"]), "个词，其中", str(merged["known"]), "个已掌握")
@@ -1003,7 +1009,11 @@ def make_handler(app: App):
             if p == "/api/usage":
                 return self._json(usage.summary())
             if p == "/api/profile":
-                return self._json(placement.public_profile(load_vocab()))
+                profile = placement.public_profile(load_vocab())
+                mdx_manager = getattr(app, "mdx", None)
+                has_enabled = getattr(mdx_manager, "has_enabled", None)
+                profile["hasMdx"] = bool(callable(has_enabled) and has_enabled())
+                return self._json(profile)
             if p == "/api/placement":
                 return self._json({"passages": [
                     {"title": x["title"], "level": x["level"], "text": x["text"],
@@ -1106,8 +1116,11 @@ def make_handler(app: App):
                 job = app.pipeline.jobs.get(p.rsplit("/", 1)[1])
                 return self._json(job.to_json()) if job else self._json({"error": "not found"}, 404)
             if p == "/api/lookup":
-                w = (q.get("w") or [""])[0].strip().lower()
-                w = re.sub(r"[^a-z'-]", "", w)
+                raw_query = re.sub(r"\s+", " ", (q.get("w") or [""])[0]).strip()[:200]
+                is_phrase = " " in raw_query
+                w = re.sub(r"[^a-z'-]", "", raw_query.lower()) if not is_phrase else ""
+                # A phrase ("look up", "New York") must never be squeezed into one word and
+                # mis-queried against ECDICT (which would silently look up "lookup"/"newyork").
                 info = app.dic.lookup(w) if w else None
                 if info:
                     from . import meanings, sentence
@@ -1116,7 +1129,46 @@ def make_handler(app: App):
                     scope = sentence.TRACK_EXAMS.get(goals.track(), ())
                     info["tags"] = [t for t in sentence.exam_info(info.get("en") or w, app.dic)["tags"]
                                     if not scope or t in scope]
-                return self._json(info or {"en": w, "zh": "", "phonetic": ""})
+                result = info or {"en": raw_query or w, "zh": "", "phonetic": ""}
+                mdx_manager = getattr(app, "mdx", None)
+                has_enabled = getattr(mdx_manager, "has_enabled", None)
+                result["hasMdx"] = bool(callable(has_enabled) and has_enabled())
+                use_mdx = (q.get("mdx") or ["1"])[0].strip() != "0"
+                raw_fallback = re.sub(r"\s+", " ", (q.get("fallback") or [""])[0]).strip()[:200]
+                primary = raw_query or w
+                if mdx_manager and use_mdx and primary:
+                    entries = (
+                        mdx_manager.lookup(primary, fallback=raw_fallback)
+                        if raw_fallback
+                        else mdx_manager.lookup(primary)
+                    )
+                    result["mdx"] = [
+                        {
+                            "dictionaryId": e.dictionary_id,
+                            "dictionaryName": e.dictionary_name,
+                            "keyText": e.key_text,
+                            "html": e.html,
+                        }
+                        for e in entries
+                    ]
+                else:
+                    result["mdx"] = []
+                return self._json(result)
+            if p == "/api/settings/dictionaries":
+                if not self._local_request():
+                    return self._json({"error": "forbidden"}, 403)
+                entries = mdx_dictionary.fixed_config()
+                status = app.mdx.status_report()
+                out = []
+                for e in entries:
+                    s = status.get(e["id"], {})
+                    out.append({
+                        **e,
+                        "exists": s.get("exists", Path(e["path"]).is_file()),
+                        "status": s.get("status", "unloaded"),
+                        "error": s.get("error"),
+                    })
+                return self._json({"dictionaries": out})
             if p == "/api/vocab":
                 return self._json(vocab_with_sources())
             if p == "/api/sentences":
@@ -1328,6 +1380,10 @@ def make_handler(app: App):
                 except (ValueError, OSError):
                     return self._json({"error": "请检查本地语言模型、翻译设置和精讲缓存目录。"}, 500)
                 return self._json({**lesson, "sentence": cue["text"], "translation": cue.get("zh") or ""})
+            if p == "/api/settings/dictionaries":
+                if not self._local_request():
+                    return self._json({"error": "forbidden"}, 403)
+                return self._json({"error": "朗文词典为固定词典，设置仅供查看。"}, 405)
             if p in settings_routes:
                 if not body:
                     return self._json({"error": "请提交有效的设置。"}, 400)

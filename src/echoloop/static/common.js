@@ -485,6 +485,7 @@ function setProfile(profile) {
   studyProfile = profile;
   knownCache = null;
   lookedUp.clear();
+  if (typeof profile?.hasMdx === "boolean") setMdxAvailable(profile.hasMdx);
   try { localStorage.setItem("profileCache", JSON.stringify(profile)); } catch { /* private mode */ }
   window.dispatchEvent(new Event("profilechange"));
 }
@@ -496,9 +497,15 @@ async function syncProfile() {
 }
 syncProfile();
 window.addEventListener("storage", event => {
+  if (event.key === "hasMdx") {
+    mdxAvailable = readMdxAvailable();
+    mdxEntryCache.clear();
+    return;
+  }
   if (event.key !== "profileCache") return;
   studyProfile = readProfileCache();
   knownCache = null;
+  if (typeof studyProfile?.hasMdx === "boolean") mdxAvailable = studyProfile.hasMdx;
   window.dispatchEvent(new Event("profilechange"));
 });
 
@@ -612,6 +619,25 @@ async function toggleSentence(btn, payload) {
 const savedWords = new Set();  // lower-case English of everything in 收藏词句
 const learningVocab = new Map(); // lower-case English -> vocab item (status !== "known")
 const lookedUp = new Map();    // "w:word" → card for a word looked up in the dictionary
+const mdxEntryCache = new Map(); // `${surface}\0${lemma}` -> cached MDX entries
+let mdxAvailable = readMdxAvailable();
+let activePopState = null;
+
+function readMdxAvailable() {
+  try {
+    const stored = localStorage.getItem("hasMdx");
+    if (stored === "1") return true;
+    if (stored === "0") return false;
+  } catch {}
+  return typeof studyProfile?.hasMdx === "boolean" ? studyProfile.hasMdx : null;
+}
+
+function setMdxAvailable(on) {
+  const next = Boolean(on);
+  if (mdxAvailable !== next) mdxEntryCache.clear();
+  mdxAvailable = next;
+  try { localStorage.setItem("hasMdx", next ? "1" : "0"); } catch {}
+}
 
 async function loadSavedWords() {
   // ★ shows for words being learned; a word only marked 认识 is not "saved"
@@ -630,6 +656,376 @@ async function loadSavedWords() {
 }
 
 function saveKey(n) { return (n.type === "phrase" ? "p:" : "w:") + n.en; }
+
+function readMdxLangMode() {
+  try { return localStorage.getItem("mdxLangMode") === "en" ? "en" : "bilingual"; }
+  catch { return "bilingual"; }
+}
+let mdxLangMode = readMdxLangMode();
+function setMdxLangMode(mode) {
+  mdxLangMode = mode === "en" ? "en" : "bilingual";
+  try { localStorage.setItem("mdxLangMode", mdxLangMode); } catch {}
+}
+
+function shortDictName(name) {
+  const raw = String(name || "").trim();
+  if (!raw) return "本地词典";
+  if (/朗文|LDOCE/i.test(raw)) return "朗文 LDOCE";
+  if (/牛津|OALD|Oxford/i.test(raw)) return "牛津 OALD";
+  if (/柯林斯|Collins|COBUILD/i.test(raw)) return "柯林斯";
+  if (/剑桥|Cambridge|CALD/i.test(raw)) return "剑桥 CALD";
+  if (/麦克米伦|Macmillan/i.test(raw)) return "麦克米伦";
+  if (/韦氏|Merriam|Webster/i.test(raw)) return "韦氏词典";
+  if (/美国传统|AHD/i.test(raw)) return "美国传统";
+  return raw.length > 12 ? raw.slice(0, 11) + "…" : raw;
+}
+
+function normalizeHeadword(s) {
+  return String(s || "").replace(/[¹²³⁴⁵⁶⁷⁸⁹⁰∙·•\s]/g, "").toLowerCase();
+}
+
+function normalizeIpa(s) {
+  return String(s || "")
+    .replace(/[\/\[\]\sˈˌ'ː:∙·]/g, "")
+    .replace(/ә/g, "ə")
+    .replace(/ɚ/g, "ə")
+    .replace(/ɝ/g, "ɜ")
+    .replace(/ɛ/g, "e")
+    .replace(/i/g, "ɪ")
+    .replace(/u/g, "ʊ")
+    .replace(/g/g, "ɡ")
+    .toLowerCase();
+}
+
+function equivalentPhonetic(outerPhon, mdxPhon) {
+  const outNorm = normalizeIpa(outerPhon);
+  if (!outNorm || !mdxPhon) return false;
+  return String(mdxPhon).split(/[;,]/).some(part => {
+    const p = normalizeIpa(part);
+    return p && p === outNorm;
+  });
+}
+
+function mdxToggleSectionHtml(n, bare) {
+  if (!bare) return "";
+  const hasMdx = n.hasMdx ?? (n.mdx?.length ? true : mdxAvailable);
+  if (!hasMdx) return "";
+  return `<div class="mdx-section" data-mdx-section>
+    <div class="mdx-toggle-row">
+      <button type="button" class="mdx-toggle-btn" data-mdx-toggle aria-expanded="false">
+        <span class="mdx-toggle-label">英英释义</span>
+        <span class="mdx-toggle-chevron" aria-hidden="true">▾</span>
+      </button>
+      <div class="mdx-header-tools" data-mdx-tools hidden></div>
+    </div>
+    <div class="mdx-panel" data-mdx-panel hidden></div>
+  </div>`;
+}
+
+function estimateMdxFrameHeight(html, mode = "bilingual", hideHead = false, hidePhon = false) {
+  let probe = String(html || "");
+  if (hideHead && hidePhon) {
+    probe = probe.replace(/<div[^>]*class="[^"]*ldoce-head-primary[^"]*"[^>]*>[\s\S]*?<\/div>/gi, "");
+  }
+  let closedFolds = 0;
+  probe = probe.replace(/<details\b(?![^>]*\bopen\b)[^>]*>([\s\S]*?)<\/details>/gi, (_all, inner) => {
+    closedFolds++;
+    const sumMatch = /<summary\b[^>]*>([\s\S]*?)<\/summary>/i.exec(inner);
+    return sumMatch ? `<summary>${sumMatch[1]}</summary>` : "";
+  });
+  if (mode === "en") {
+    probe = probe.replace(/<([a-z]+)[^>]*data-mdx-cn="1"[^>]*>[\s\S]*?<\/\1>/gi, "");
+  } else {
+    probe = probe.replace(/<([a-z]+)[^>]*data-mdx-en="1"[^>]*>[\s\S]*?<\/\1>/gi, "");
+  }
+  const textLen = probe.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().length;
+  const senses = (probe.match(/class="ldoce-sense"/g) || []).length;
+  const auxRows = (probe.match(/class="ldoce-sense-aux"/g) || []).length;
+  const items = (probe.match(/class="ldoce-(?:pattern|example)-item"/g) || []).length;
+  const defs = (probe.match(/class="ldoce-(?:def|cn-def|subsense|gram-cue|xref|note|pos-row)"/g) || []).length;
+  const genericBlocks = (probe.match(/<(?:br|p|div|li|tr|hr)\b/gi) || []).length;
+  const standaloneFolds = Math.max(0, closedFolds - auxRows * 2);
+  const estLines = Math.ceil(textLen / 46) + (senses ? senses * 0.75 + items * 0.45 + defs * 0.3 + auxRows * 0.65 + standaloneFolds * 0.55 : genericBlocks * 0.65);
+  const rawHeight = Math.round(24 + estLines * 22);
+  const maxAvail = Math.max(180, Math.min(460, (window.innerHeight || 720) - 230));
+  return Math.max(96, Math.min(maxAvail, rawHeight));
+}
+
+// Attaches one sandboxed <iframe> per MDX entry inside the panel container.
+// Dictionary HTML is untrusted content from a user-imported file: never merged into the
+// trusted DOM via innerHTML. Using srcdoc via the DOM avoids a second layer of HTML escaping,
+// and the empty `sandbox` attribute blocks scripts, forms, and top-level navigation.
+function mountMdxFrames(container, mdx, note = null) {
+  const slot = container.querySelector("[data-mdx-panel]") || container.querySelector("[data-mdx-entries]");
+  if (!slot) return;
+  const tools = container.querySelector("[data-mdx-tools]");
+  if (activePopState && container === $("#pop")) {
+    activePopState.entries = mdx;
+    if (note) activePopState.note = note;
+  }
+  if (!mdx || !mdx.length) {
+    if (tools) { tools.hidden = true; tools.replaceChildren(); }
+    const empty = document.createElement("div");
+    empty.className = "mdx-empty";
+    empty.textContent = "本地词典未收录该词条";
+    slot.replaceChildren(empty);
+    return;
+  }
+
+  const groups = [];
+  const byDict = new Map();
+  for (const e of mdx) {
+    const dictKey = e.dictionaryId || e.dictionaryName || "dict";
+    let group = byDict.get(dictKey);
+    if (!group) {
+      group = { key: dictKey, name: e.dictionaryName || "本地词典", entries: [] };
+      byDict.set(dictKey, group);
+      groups.push(group);
+    }
+    group.entries.push(e);
+  }
+
+  const baseWord = (note?.en || "").trim();
+  const baseLower = baseWord.toLowerCase();
+  const hasCn = mdx.some(e => /data-mdx-cn="1"/.test(e.html || ""));
+
+  if (tools) {
+    const toolNodes = [];
+    if (groups.length === 1) {
+      const single = groups[0];
+      const firstHitKey = (single.entries[0]?.keyText || "").trim();
+      if (firstHitKey && (!baseLower || firstHitKey.toLowerCase() !== baseLower)) {
+        const badge = document.createElement("span");
+        badge.className = "mdx-headword-badge";
+        badge.textContent = `词条：${firstHitKey}`;
+        toolNodes.push(badge);
+      }
+      const dictLabel = document.createElement("span");
+      dictLabel.className = "mdx-dict-name";
+      dictLabel.title = single.name;
+      dictLabel.textContent = shortDictName(single.name);
+      toolNodes.push(dictLabel);
+    }
+    if (hasCn) {
+      const sw = document.createElement("div");
+      sw.className = "mdx-lang-switch";
+      sw.setAttribute("role", "group");
+      sw.setAttribute("aria-label", "释义语言");
+      [["en", "英英"], ["bilingual", "双解"]].forEach(([modeKey, label]) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `mdx-lang-btn${mdxLangMode === modeKey ? " is-active" : ""}`;
+        btn.dataset.mdxLang = modeKey;
+        btn.setAttribute("aria-pressed", mdxLangMode === modeKey ? "true" : "false");
+        btn.textContent = label;
+        sw.appendChild(btn);
+      });
+      toolNodes.push(sw);
+    }
+    tools.replaceChildren(...toolNodes);
+    tools.hidden = toolNodes.length === 0;
+  }
+
+  const dark = document.documentElement.dataset.theme === "dark"
+    || (document.documentElement.dataset.theme !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const themeRoot = document.body?.dataset?.eyecare === "1" ? document.body : document.documentElement;
+  const cs = getComputedStyle(themeRoot);
+  const cssVar = (name, fallback) => cs.getPropertyValue(name).trim() || fallback;
+  const bg = cssVar("--surface", dark ? "#302F29" : "#FFFFFF");
+  const fg = cssVar("--text", dark ? "#EAE7DD" : "#292923");
+  const muted = cssVar("--muted", dark ? "#AAA69A" : "#626159");
+  const border = cssVar("--border", dark ? "#48463D" : "#D4D0C4");
+  const accent = cssVar("--accent", dark ? "#C1AD8B" : "#6E5B42");
+  const fontFamily = cssVar("--font", '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "PingFang TC", "Microsoft YaHei", sans-serif');
+
+  const nodes = [];
+  if (groups.length > 1) {
+    const tabs = document.createElement("div");
+    tabs.className = "mdx-tabs";
+    tabs.setAttribute("role", "tablist");
+    groups.forEach((g, idx) => {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = `mdx-tab${idx === 0 ? " is-active" : ""}`;
+      tab.dataset.mdxTab = String(idx);
+      tab.setAttribute("role", "tab");
+      tab.setAttribute("aria-selected", idx === 0 ? "true" : "false");
+      tab.title = g.name;
+      tab.textContent = shortDictName(g.name);
+      tabs.appendChild(tab);
+    });
+    nodes.push(tabs);
+  }
+
+  const panes = document.createElement("div");
+  panes.className = "mdx-entries";
+  panes.setAttribute("data-mdx-entries", "");
+
+  groups.forEach((g, idx) => {
+    const pane = document.createElement("div");
+    pane.className = "mdx-dict-pane";
+    pane.dataset.mdxPane = String(idx);
+    pane.hidden = idx !== 0;
+
+    g.entries.forEach(e => {
+      const wrap = document.createElement("div");
+      wrap.className = "mdx-entry";
+
+      const hitKey = (e.keyText || "").trim();
+      const showEntryMeta = groups.length > 1 || (g.entries.length > 1 && hitKey && baseLower && hitKey.toLowerCase() !== baseLower);
+      if (showEntryMeta) {
+        const meta = document.createElement("div");
+        meta.className = "mdx-entry-meta";
+        const nameEl = document.createElement("span");
+        nameEl.className = "mdx-dict-name";
+        nameEl.title = e.dictionaryName || g.name;
+        nameEl.textContent = shortDictName(e.dictionaryName || g.name);
+        meta.appendChild(nameEl);
+        if (hitKey && (!baseLower || hitKey.toLowerCase() !== baseLower)) {
+          const badge = document.createElement("span");
+          badge.className = "mdx-headword-badge";
+          badge.textContent = `词条：${hitKey}`;
+          meta.appendChild(badge);
+        }
+        wrap.appendChild(meta);
+      }
+
+      const headMatch = /data-mdx-headword="([^"]*)"/.exec(e.html || "");
+      const phonMatch = /data-mdx-phonetic="([^"]*)"/.exec(e.html || "");
+      const mdxHead = headMatch ? headMatch[1] : "";
+      const mdxPhon = phonMatch ? phonMatch[1] : "";
+      const hideHead = Boolean(mdxHead && baseWord && normalizeHeadword(mdxHead) === normalizeHeadword(baseWord));
+      const hidePhon = Boolean(hideHead && note?.phonetic && equivalentPhonetic(note.phonetic, mdxPhon));
+
+      const frame = document.createElement("iframe");
+      frame.className = "mdx-frame";
+      frame.title = e.dictionaryName || g.name;
+      frame.setAttribute("sandbox", "");
+      frame.setAttribute("referrerpolicy", "no-referrer");
+      frame.style.height = `${estimateMdxFrameHeight(e.html, mdxLangMode, hideHead, hidePhon)}px`;
+      frame.srcdoc = `<!doctype html><html><head><meta charset="utf-8">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;">
+        <style>
+          :root {
+            color-scheme: ${dark ? "dark" : "light"};
+            --mdx-bg: ${bg};
+            --mdx-fg: ${fg};
+            --mdx-secondary: color-mix(in srgb, ${fg} 78%, ${muted});
+            --mdx-muted: ${muted};
+            --mdx-border: ${border};
+            --mdx-accent: ${accent};
+            --mdx-font: ${fontFamily};
+          }
+          html, body {
+            margin: 0;
+            padding: 4px 2px 6px 0;
+            font-family: var(--mdx-font);
+            font-size: 15px;
+            font-weight: 400;
+            line-height: 1.65;
+            color: var(--mdx-fg);
+            background: var(--mdx-bg);
+            overflow-x: hidden;
+            overflow-y: auto;
+            overflow-wrap: anywhere;
+            scrollbar-width: thin;
+            scrollbar-color: var(--mdx-border) transparent;
+          }
+          ::-webkit-scrollbar { width: 5px; height: 5px; }
+          ::-webkit-scrollbar-track { background: transparent; }
+          ::-webkit-scrollbar-thumb { background: var(--mdx-border); border-radius: 999px; }
+          * { max-width: 100%; box-sizing: border-box; }
+          p, div { margin-block: 0.2em; }
+          hr { border: 0 !important; border-top: 1px solid var(--mdx-border) !important; height: 0 !important; margin: 10px 0 !important; }
+          a[href] { color: var(--mdx-accent); text-decoration: underline; text-underline-offset: 2px; }
+          a:not([href]) { color: var(--mdx-muted) !important; text-decoration: none !important; cursor: default !important; }
+          body[data-mdx-mode="en"] [data-mdx-cn="1"] { display: none !important; }
+          body[data-mdx-mode="bilingual"] [data-mdx-en="1"] { display: none !important; }
+          body[data-hide-head="1"] .ldoce-head-word { display: none !important; }
+          body[data-hide-head="1"][data-hide-phonetic="1"] .ldoce-head { display: none !important; }
+          .ldoce-head { margin: 0 0 6px; font-size: 13.5px; color: var(--mdx-muted); }
+          .ldoce-head-word { margin-right: 6px; font-weight: 600; color: var(--mdx-fg); }
+          .ldoce-head-phon { color: var(--mdx-muted); }
+          .ldoce-pos-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 2px 0 8px; font-size: 13px; color: var(--mdx-muted); }
+          .ldoce-pos { font-style: italic; font-weight: 600; color: var(--mdx-accent); }
+          .ldoce-phrv { font-weight: 600; color: var(--mdx-accent); }
+          .ldoce-pos-extra { font-size: 13px; color: var(--mdx-muted); }
+          .ldoce-sense { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 6px; align-items: baseline; }
+          .ldoce-sense + .ldoce-sense { margin-top: 13px; padding-top: 12px; border-top: 1px solid color-mix(in srgb, var(--mdx-border) 72%, transparent); }
+          .ldoce-sense + .ldoce-pos-row { margin-top: 15px; padding-top: 10px; border-top: 1px solid var(--mdx-border); }
+          .ldoce-sense-num-col { text-align: right; }
+          .ldoce-sense-num { font-size: 14px; font-weight: 600; color: var(--mdx-accent); font-variant-numeric: tabular-nums; }
+          .ldoce-sense-body { min-width: 0; }
+          .ldoce-sense-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--mdx-fg); }
+          .ldoce-sense-head.is-inline { display: inline; margin-right: 4px; }
+          .ldoce-signpost, .ldoce-sense-phrase { font-size: 15px; font-weight: 600; color: var(--mdx-fg); }
+          .ldoce-signpost-cn { font-size: 12.5px; font-weight: 400; color: var(--mdx-muted); }
+          .ldoce-gram { font-size: 12.5px; font-weight: 500; font-style: normal; color: var(--mdx-accent); opacity: .9; }
+          .ldoce-def { margin-top: 3px; font-size: 15px; font-weight: 400; line-height: 1.62; color: var(--mdx-fg); }
+          .ldoce-def.is-inline { display: inline; margin-top: 0; }
+          .ldoce-cn-def { margin-top: 4px; font-size: 13px; line-height: 1.5; color: var(--mdx-secondary); }
+          .ldoce-subsense + .ldoce-cn-def { margin-top: 2px; padding-left: 18px; }
+          .ldoce-subsense { display: flex; align-items: baseline; gap: 6px; margin-top: 6px; font-size: 14.5px; line-height: 1.58; color: var(--mdx-fg); }
+          .ldoce-subsense-num { flex: 0 0 auto; font-size: 13.5px; font-weight: 600; color: var(--mdx-accent); }
+          .ldoce-subsense-body { min-width: 0; flex: 1 1 auto; }
+          .ldoce-gram-cue { margin-top: 5px; font-size: 13px; line-height: 1.5; color: var(--mdx-secondary); }
+          .ldoce-gram-cue-mark { margin-right: 4px; color: var(--mdx-accent); }
+          .ldoce-line { margin-top: 5px; font-size: 14px; line-height: 1.55; color: var(--mdx-fg); }
+          .ldoce-note { margin-top: 6px; padding: 4px 9px; border-left: 2px solid var(--mdx-accent); font-size: 13px; line-height: 1.55; color: var(--mdx-secondary); }
+          .ldoce-note-mark { margin-right: 4px; font-weight: 600; color: var(--mdx-accent); }
+          .ldoce-sense-aux { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 14px; margin-top: 7px; }
+          .ldoce-sense-aux > .ldoce-fold { margin-top: 0; flex: 0 0 auto; }
+          .ldoce-sense-aux > .ldoce-fold[open] { flex: 1 0 100%; width: 100%; }
+          .ldoce-fold { margin-top: 6px; }
+          .ldoce-fold:not([open]) > :not(summary) { display: none; }
+          .ldoce-fold-summary { cursor: pointer; padding: 1px 0; font-size: 12.5px; font-weight: 500; color: var(--mdx-muted); user-select: none; border-radius: 3px; }
+          .ldoce-fold-summary::marker { color: var(--mdx-muted); font-size: 10px; }
+          .ldoce-fold[open] > .ldoce-fold-summary { color: var(--mdx-secondary); font-weight: 600; }
+          .ldoce-fold[open] > .ldoce-fold-summary::marker { color: var(--mdx-accent); }
+          .ldoce-fold-summary:hover { color: var(--mdx-fg); }
+          .ldoce-fold-summary:focus-visible { outline: 2px solid var(--mdx-accent); outline-offset: 2px; }
+          .ldoce-fold-count { margin-left: 3px; font-size: 12px; font-weight: 400; color: var(--mdx-muted); font-variant-numeric: tabular-nums; }
+          .ldoce-fold[open] > .ldoce-example-list,
+          .ldoce-fold[open] > .ldoce-pattern-list,
+          .ldoce-fold[open] > .ldoce-xref-list { margin-top: 6px; padding-left: 10px; border-left: 2px solid var(--mdx-border); }
+          .ldoce-example-list { display: grid; gap: 6px; }
+          .ldoce-ex-group { display: grid; gap: 5px; }
+          .ldoce-ex-group + .ldoce-ex-group { margin-top: 4px; padding-top: 5px; border-top: 1px dashed color-mix(in srgb, var(--mdx-border) 65%, transparent); }
+          .ldoce-ex-context { font-size: 12.5px; font-weight: 600; color: var(--mdx-accent); }
+          .ldoce-pattern-list { display: grid; gap: 7px; }
+          .ldoce-pattern-en { font-size: 13.5px; font-weight: 500; line-height: 1.5; color: var(--mdx-accent); }
+          .ldoce-pattern-note { margin-left: 4px; font-size: 12.5px; font-weight: 400; color: var(--mdx-muted); }
+          .ldoce-pattern-cn { margin-top: 1px; font-size: 12.5px; line-height: 1.48; color: var(--mdx-muted); }
+          .ldoce-pattern-examples { display: grid; gap: 4px; margin-top: 4px; padding-left: 9px; border-left: 1px solid color-mix(in srgb, var(--mdx-border) 80%, transparent); }
+          .ldoce-example-en { font-size: 13.5px; font-weight: 400; line-height: 1.55; color: var(--mdx-secondary); }
+          .ldoce-example-en b, .ldoce-example-en strong { font-weight: 600; color: var(--mdx-fg); }
+          .ldoce-example-cn { margin-top: 1px; font-size: 12.5px; line-height: 1.48; color: var(--mdx-muted); }
+          .ldoce-xref-list { display: grid; gap: 4px; }
+          .ldoce-xref { font-size: 13px; line-height: 1.5; color: var(--mdx-muted); }
+          .ldoce-xref-arrow { margin-right: 3px; color: var(--mdx-muted); }
+          .ldoce-xref-tag { margin-right: 4px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--mdx-muted); }
+          .ldoce-xref a { color: var(--mdx-accent) !important; text-decoration: underline !important; text-underline-offset: 2px; text-transform: lowercase; }
+          .ldoce-box-title { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--mdx-border); font-size: 11.5px; font-weight: 600; letter-spacing: .06em; color: var(--mdx-accent); }
+          .ldoce-note { margin-top: 6px; padding: 4px 9px; border-left: 2px solid var(--mdx-accent); font-size: 13px; line-height: 1.55; color: var(--mdx-secondary); }
+          .ldoce-note-mark { margin-right: 4px; font-weight: 600; color: var(--mdx-accent); }
+          .mdx-ipa { font-family: "Charis SIL", "Doulos SIL", "Gentium Plus", "Lucida Sans Unicode", "Segoe UI", "DejaVu Sans", sans-serif; font-style: normal; letter-spacing: 0.01em; }
+          .mdx-c-accent, .mdx-c-pos { color: var(--mdx-accent) !important; }
+          .mdx-c-pos { font-weight: 600; }
+          .mdx-c-phonetic, .mdx-c-gram { color: var(--mdx-secondary) !important; }
+          .mdx-c-cn, .mdx-c-muted, span.muted, .pron { color: var(--mdx-muted) !important; }
+          img { height: auto; border-radius: 4px; vertical-align: middle; }
+          table { border-collapse: collapse; width: 100%; font-size: 12.5px; }
+          td, th { border: 1px solid var(--mdx-border); padding: 4px 6px; }
+        </style></head><body data-mdx-mode="${mdxLangMode}" data-hide-head="${hideHead ? "1" : "0"}" data-hide-phonetic="${hidePhon ? "1" : "0"}">${e.html}</body></html>`;
+      wrap.appendChild(frame);
+      pane.appendChild(wrap);
+    });
+    panes.appendChild(pane);
+  });
+
+  nodes.push(panes);
+  slot.replaceChildren(...nodes);
+}
 
 function noteHtml(n, cueIndex, { bare = false, k = null } = {}) {
   const lower = n.en.toLowerCase();
@@ -650,36 +1046,217 @@ function noteHtml(n, cueIndex, { bare = false, k = null } = {}) {
     <div class="zh">${formatMeaningHtml(n.zh || "（词典里没有找到）")}</div>
     ${learningMeta}
     ${(() => { const tags = scopeTags(n); return tags.length ? `<div class="tagrow">${tags.map(t => `<span class="exam-tag" data-tag="${esc(t)}">${esc(t)}</span>`).join("")}</div>` : ""; })()}
+    ${mdxToggleSectionHtml(n, bare)}
   </div>`;
 }
 
 async function lookupNote(word) {
-  const info = await api(`/api/lookup?w=${encodeURIComponent(word)}`);
-  const n = { type: "word", lookup: true, en: info.en || word, zh: info.zh || "", phonetic: info.phonetic || "", note: "", tags: info.tags || [] };
+  const info = await api(`/api/lookup?w=${encodeURIComponent(word)}&mdx=0`);
+  if (typeof info.hasMdx === "boolean") setMdxAvailable(info.hasMdx);
+  const n = {
+    type: "word",
+    lookup: true,
+    surface: word,
+    en: info.en || word,
+    zh: info.zh || "",
+    phonetic: info.phonetic || "",
+    note: "",
+    tags: info.tags || [],
+    hasMdx: typeof info.hasMdx === "boolean" ? info.hasMdx : mdxAvailable,
+    mdx: [],
+  };
   lookedUp.set(saveKey(n), n);
   return n;
 }
 
-function showPop(anchor, html) {
+// Recomputes the popover's on-screen position against `anchor`, used both when it is first
+// shown and after expanding/collapsing MDX entries changes its width or height.
+function repositionPop(anchor) {
   const pop = $("#pop");
-  pop.innerHTML = html;
-  pop.classList.add("show");
+  if (!pop || !pop.classList.contains("show") || !anchor) return;
   const r = anchor.getBoundingClientRect();
   const pw = pop.offsetWidth, ph = pop.offsetHeight;
-  const x = Math.min(Math.max(16, r.left + r.width / 2 - pw / 2), innerWidth - pw - 16);
+  const margin = 12;
+  const x = Math.min(Math.max(margin, r.left + r.width / 2 - pw / 2), Math.max(margin, innerWidth - pw - margin));
   let y = r.bottom + 8;
   if (y + ph > innerHeight - 8) y = r.top - ph - 8;
   pop.style.left = x + "px"; pop.style.top = Math.max(8, y) + "px";
 }
-function hidePop() { $("#pop")?.classList.remove("show"); }
+function showPop(anchor, html, mdx = null, note = null) {
+  const pop = $("#pop");
+  pop.classList.remove("pop-expanded");
+  pop.innerHTML = html;
+  activePopState = { anchor, note, seq: wordCardSeq, expanded: false };
+  if (mdx && mdx.length) {
+    const panel = pop.querySelector("[data-mdx-panel]");
+    const btn = pop.querySelector("[data-mdx-toggle]");
+    if (panel && btn) {
+      panel.hidden = false;
+      pop.classList.add("pop-expanded");
+      btn.setAttribute("aria-expanded", "true");
+      const label = btn.querySelector(".mdx-toggle-label");
+      const chev = btn.querySelector(".mdx-toggle-chevron");
+      if (label) label.textContent = "收起英英释义";
+      if (chev) chev.textContent = "▴";
+      activePopState.expanded = true;
+    }
+    mountMdxFrames(pop, mdx, note);
+  }
+  pop.classList.add("show");
+  repositionPop(anchor);
+}
+function hidePop() {
+  wordCardSeq++;
+  activePopState = null;
+  $("#pop")?.classList.remove("show", "pop-expanded");
+}
 
-// Card for a clicked word: a marked phrase/hard word uses the sentence's note, any other word the dictionary.
+function updateMdxToggleUi(btn, expanded, loading = false) {
+  btn.setAttribute("aria-expanded", expanded ? "true" : "false");
+  btn.classList.toggle("is-loading", loading);
+  const label = btn.querySelector(".mdx-toggle-label");
+  const chev = btn.querySelector(".mdx-toggle-chevron");
+  if (label) label.textContent = expanded ? "收起英英释义" : "英英释义";
+  if (chev) chev.textContent = expanded ? "▴" : "▾";
+}
+
+async function toggleMdxPanel(btn) {
+  const pop = $("#pop");
+  if (!pop || !activePopState) return;
+  const state = activePopState;
+  const panel = pop.querySelector("[data-mdx-panel]");
+  if (!panel) return;
+
+  if (state.expanded) {
+    state.expanded = false;
+    pop.classList.remove("pop-expanded");
+    panel.hidden = true;
+    const tools = pop.querySelector("[data-mdx-tools]");
+    if (tools) tools.hidden = true;
+    updateMdxToggleUi(btn, false, false);
+    repositionPop(state.anchor);
+    return;
+  }
+
+  state.expanded = true;
+  pop.classList.add("pop-expanded");
+  panel.hidden = false;
+  updateMdxToggleUi(btn, true, false);
+
+  const fallbackText = pop.querySelector(".h b")?.textContent?.trim() || "";
+  const note = state.note || { en: fallbackText };
+  const primary = (note.surface || note.en || fallbackText).trim();
+  const lemma = (note.en || note.lemma || primary).trim();
+  const cacheKey = `${primary.toLowerCase()}\0${lemma.toLowerCase()}`;
+
+  if (mdxEntryCache.has(cacheKey)) {
+    mountMdxFrames(pop, mdxEntryCache.get(cacheKey), note);
+    repositionPop(state.anchor);
+    return;
+  }
+
+  updateMdxToggleUi(btn, true, true);
+  const loadingEl = document.createElement("div");
+  loadingEl.className = "mdx-status";
+  loadingEl.textContent = "正在查询本地词典…";
+  panel.replaceChildren(loadingEl);
+  repositionPop(state.anchor);
+
+  const seq = state.seq;
+  try {
+    const info = await api(`/api/lookup?w=${encodeURIComponent(primary)}&mdx=1&fallback=${encodeURIComponent(lemma)}`);
+    if (seq !== wordCardSeq || activePopState !== state || !pop.classList.contains("show")) return;
+    if (typeof info?.hasMdx === "boolean") setMdxAvailable(info.hasMdx);
+    const entries = Array.isArray(info?.mdx) ? info.mdx : [];
+    mdxEntryCache.set(cacheKey, entries);
+    updateMdxToggleUi(btn, true, false);
+    if (state.expanded) {
+      mountMdxFrames(pop, entries, note);
+      repositionPop(state.anchor);
+    }
+  } catch {
+    if (seq !== wordCardSeq || activePopState !== state || !pop.classList.contains("show")) return;
+    updateMdxToggleUi(btn, true, false);
+    if (state.expanded) {
+      const errEl = document.createElement("div");
+      errEl.className = "mdx-empty";
+      errEl.textContent = "查询本地词典失败，请稍后重试";
+      panel.replaceChildren(errEl);
+      repositionPop(state.anchor);
+    }
+  }
+}
+
+document.addEventListener("click", event => {
+  const toggleBtn = event.target.closest?.("[data-mdx-toggle]");
+  if (toggleBtn && $("#pop")?.contains(toggleBtn)) {
+    event.stopPropagation();
+    event.preventDefault();
+    toggleMdxPanel(toggleBtn);
+    return;
+  }
+  const langBtn = event.target.closest?.("[data-mdx-lang]");
+  if (langBtn && $("#pop")?.contains(langBtn)) {
+    event.stopPropagation();
+    event.preventDefault();
+    const pop = $("#pop");
+    const nextMode = langBtn.dataset.mdxLang;
+    if (nextMode !== mdxLangMode && activePopState?.entries) {
+      const activeIdx = pop.querySelector(".mdx-tab.is-active")?.dataset.mdxTab || "0";
+      setMdxLangMode(nextMode);
+      mountMdxFrames(pop, activePopState.entries, activePopState.note);
+      if (activeIdx !== "0") {
+        for (const b of pop.querySelectorAll("[data-mdx-tab]")) {
+          const active = b.dataset.mdxTab === activeIdx;
+          b.classList.toggle("is-active", active);
+          b.setAttribute("aria-selected", active ? "true" : "false");
+        }
+        for (const pane of pop.querySelectorAll("[data-mdx-pane]")) {
+          pane.hidden = pane.dataset.mdxPane !== activeIdx;
+        }
+      }
+      if (activePopState?.anchor) repositionPop(activePopState.anchor);
+    }
+    return;
+  }
+  const tabBtn = event.target.closest?.("[data-mdx-tab]");
+  if (tabBtn && $("#pop")?.contains(tabBtn)) {
+    event.stopPropagation();
+    event.preventDefault();
+    const pop = $("#pop");
+    const idx = tabBtn.dataset.mdxTab;
+    for (const b of pop.querySelectorAll("[data-mdx-tab]")) {
+      const active = b.dataset.mdxTab === idx;
+      b.classList.toggle("is-active", active);
+      b.setAttribute("aria-selected", active ? "true" : "false");
+    }
+    for (const pane of pop.querySelectorAll("[data-mdx-pane]")) {
+      pane.hidden = pane.dataset.mdxPane !== idx;
+    }
+    if (activePopState?.anchor) repositionPop(activePopState.anchor);
+  }
+}, true);
+
+// Card for a clicked word: always opens in compact concise mode (zero MDX I/O).
+// Local MDX entries are fetched on demand only when the user clicks "英英释义".
 let wordCardSeq = 0;
 async function showWordCard(target, cue) {
   const seq = ++wordCardSeq;
-  const n = target.tagName === "MARK" ? cue.notes?.[target.dataset.key] : await lookupNote(target.dataset.w);
+  const isMark = target.tagName === "MARK";
+  let n;
+  if (isMark) {
+    const base = cue.notes?.[target.dataset.key];
+    if (!base) return;
+    const rawSurface = base.type === "word" ? target.textContent.replace(/\s+/g, " ").trim() : "";
+    n = rawSurface && rawSurface.toLowerCase() !== (base.en || "").toLowerCase()
+      ? { ...base, surface: rawSurface }
+      : base;
+  } else {
+    n = await lookupNote(target.dataset.w);
+  }
   if (seq !== wordCardSeq) return;
-  if (n) showPop(target, noteHtml(n, cue.i, { bare: true, k: target.dataset.k ?? null }));
+  if (!n) return;
+  showPop(target, noteHtml(n, cue.i, { bare: true, k: target.dataset.k ?? null }), null, n);
 }
 
 // Character ranges of the saved word/phrase in its sentence: the marked phrase (possibly split, as in

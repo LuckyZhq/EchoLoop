@@ -55,6 +55,9 @@ tests/*
 !tests/test_knowledge.py
 !tests/test_knowledge_frontend.py
 !tests/test_reading.py
+!tests/test_mdx_dictionary.py
+!tests/test_mdx_real.py
+!tests/test_mdx_frontend.py
 tmp_rss_verify/
 .pytest_cache/
 .coverage
