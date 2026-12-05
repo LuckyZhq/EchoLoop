@@ -89,6 +89,7 @@ repomix-output-echolop.md
 !tests/test_modern_dictionary.py
 !tests/test_modern_study.py
 !tests/test_modern_reader.py
+!tests/test_modern_reader_regressions.py
 
 
 frontend/node_modules/*

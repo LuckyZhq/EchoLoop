@@ -167,3 +167,7 @@ React 19 + TypeScript + Vite + Tailwind CSS 4 + Looseleaf（真实上游组件�
 - `pytest tests -q --continue-on-collection-errors --ignore=tests/test_start_modern.py`：666 passed、1 skipped、1 个既有收集错误 `tests/test_cet6.py`（导入已删除的 `echoloop.graded`）；未通过跳过隐藏。
 - 已覆盖浏览器：六业务路由真实 mock API、筛选、词书、章节、结构编辑保存/恢复、句子听写、错句遮盖/听写；目标测试/阶段/配额、复习 cloze/评分/快捷键、语音知识弧线/popover/速查高亮/历史恢复；句子页查词、词卡收藏、MDX 沙箱与精讲内词卡。
 - 未实机验证：真实视频导入、真实 EPUB、外部元数据/翻译模型、备份/LAN、阅读器真实 TTS/词典 iframe/生成任务/手动恢复提交/未缓存外刊抓取，以及精听播放器。
+### 阅读器收口回归 · 2026-12-05
+- 已通过：`npm run typecheck`、`npm run build`；`test_modern_reader.py` + `test_modern_reader_regressions.py` 7 passed；全部 modern 前端测试 26 passed；阅读后端 7 个相关文件 62 passed。
+- 新增测试覆盖学习时长（SPA 卸载/隐藏/空闲上限）、滚动深链与书签、分页/滚动位置保持、服务端进度优先与卸载尾量、语音单次回退与停止释放、重译 SSE/POST 清理。
+- 未在单次命令内跑完全量 `pytest tests`：本轮 harness 300 秒超时；已分别运行阅读器、modern 前端和阅读后端回归，既有 `test_cet6.py` 收集问题未扩大处理。

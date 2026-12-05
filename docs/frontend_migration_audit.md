@@ -14,6 +14,12 @@
 - 验证入口限定为 `tests/`；`tests/test_cet6.py` 仍因导入已删除的 `echoloop.graded` 收集失败，属既有问题。
 - 未进行真实密钥/模型下载/音频/备份恢复/LAN 实机操作；不宣称全部设置完成。未人工验收完整页面视觉。工作区含未提交迁移文件，未提交/推送。
 
+### 阅读器 P1/P2 收口 · 2026-12-05
+- `useReaderActivity` 恢复 `/api/activity` 学习时长：按可见性、120 秒空闲上限和 15 秒节流记账；SPA 卸载、`visibilitychange`、`pagehide` 使用 keepalive/beacon 刷出尾量。真实服务 + Chrome 验证隐藏与 SPA 卸载均落账，模拟 300 秒空闲只记 1–120 秒。
+- 滚动模式深链、书签和分页/滚动切换使用统一 `revealCue` 锚点；页码同步在模式切换目标页到达前不覆盖选择。真实浏览器验证 `?s=9`、SPA 书签恢复、第 2 页→滚动→滚到后部→书页仍回到对应页。
+- 服务端书籍进度按 `updated_at` 与本地书签 `at` 取较新者，并等待服务端初始化后再允许写入；1.5 秒防抖进度在 SPA 卸载时经 beacon 刷出。验证服务端 9 覆盖旧书签 2，选句 12 后立即离开仍保存 12。
+- `useReaderSpeech` 每次朗读使用 generation token，神经音频 `error` 与 `play().catch` 共用一次性回退；停止时清空事件、`src` 并 `load()` 释放资源。验证双重错误只回退一次，停止后陈旧回调不再朗读。
+- 重译任务保存 `subscribeJob` 停止函数与请求 token，卸载/新请求关闭旧 SSE，POST 晚返回不再订阅，陈旧完成回调不再触发文章重载。新增 `tests/test_modern_reader_regressions.py` 5 项行为测试。
 ## 后续方案
 ### 0. 收口验收基线
 修复 CDP 条件及真实键盘测试、fixture 签名与隔离；将 test_modern_appearance.py 纳入 Git；限定 pytest tests/，处理或明确记录已删除 graded 导入与 ref 示例收集问题。不弱化断言。重跑所有现代前端测试与相关回归。

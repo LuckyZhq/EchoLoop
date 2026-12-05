@@ -177,6 +177,11 @@ export function useReaderPagination({
     }
   }, [pages]);
 
+  const anchor = useCallback((cueIndex: number) => {
+    if (!cues.length) return;
+    pageCue.current = Math.max(cues[0].i, Math.min(cues[cues.length - 1].i, cueIndex));
+  }, [cues]);
+
   const page = pages[pageIndex] || null;
   return {
     pages,
@@ -185,6 +190,7 @@ export function useReaderPagination({
     setPageIndex,
     goToPage,
     goToCue,
+    anchor,
     next: () => goToPage(pageIndex + 1),
     previous: () => goToPage(pageIndex - 1),
     repaginate,

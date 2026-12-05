@@ -23,13 +23,14 @@ import { useReaderArticle, useReaderHighlights } from "./useReaderArticle";
 import { useReaderProgress } from "./useReaderProgress";
 import { useReaderPagination } from "./useReaderPagination";
 import { useReaderPreferences } from "./useReaderPreferences";
+import { useReaderActivity } from "./useReaderActivity";
 import { useReaderSpeech } from "./useReaderSpeech";
 import { useReaderChapters } from "./useReaderChapters";
 import { useReaderShortcuts } from "./useReaderShortcuts";
 import { useConnectedSpeech } from "./useConnectedSpeech";
 import { analyzeReaderSentence, asLesson } from "./lessons";
 import { normalizeUnit, visibleMarks, type ReaderProfile, pageForSentence, toDictionaryCue } from "./text";
-import type { ReaderCue, ReaderHighlight, ReaderImage, ReaderUnit } from "./types";
+import type { ReaderCue, ReaderHighlight, ReaderImage, ReaderPreferences, ReaderUnit } from "./types";
 import "./reader.css";
 
 class ReaderErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -88,10 +89,16 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
   const [lightbox, setLightbox] = useState<ReaderImage | null>(null);
   const [pop, setPop] = useState<{ anchor: HTMLElement; note: Note; cue: ReaderCue } | null>(null);
   const [scrollProgress, setScrollProgress] = useState(0);
+  const [restored, setRestored] = useState(false);
   const lessonRequest = useRef(0);
   const manualStop = useRef<(() => void) | null>(null);
-  const restored = useRef(false);
+  const restoreStarted = useRef(false);
   const handledAnchor = useRef<number | null>(null);
+  const pendingReveal = useRef<number | null>(null);
+  const modeSwitchTarget = useRef<number | null>(null);
+  const suppressScrollUntil = useRef(0);
+  const retranslateStop = useRef<(() => void) | null>(null);
+  const retranslateRun = useRef(0);
 
   const highlights = useReaderHighlights(articleId, cues.length);
   const profile = dictionary.profile as ReaderProfile;
@@ -127,7 +134,9 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
     chapterIndex: unit?.chapterIndex,
     sentence: selected,
     ready: Boolean(unit) && (!preferences.paged || pagination.pages.length > 0),
+    restored,
   });
+  useReaderActivity(Boolean(unit) && cues.length > 0);
   const chapters = useReaderChapters(unit?.bookId);
   const completedChapters = useMemo(() => {
     const values = new Set(chapters.chapters.filter(chapter => chapter.completedAt).map(chapter => chapter.chapterIndex));
@@ -149,10 +158,41 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
   }, []);
   const onSpeechSentence = useCallback((index: number) => {
     setSelected(index);
+    pagination.anchor(index);
     if (preferences.paged) pagination.goToCue(index);
-  }, [pagination.goToCue, preferences.paged]);
+  }, [pagination.anchor, pagination.goToCue, preferences.paged]);
   const tts = useReaderSpeech(cues, onSpeechSentence);
   const onImage = useCallback((image: ReaderImage) => setLightbox(image), []);
+
+  const revealCue = useCallback((index: number, behavior: ScrollBehavior = "auto") => {
+    const target = Math.max(0, Math.min(cues.length - 1, index));
+    setSelected(target);
+    pagination.anchor(target);
+    if (preferences.paged) {
+      modeSwitchTarget.current = target;
+      pagination.goToCue(target);
+    }
+    suppressScrollUntil.current = performance.now() + (behavior === "smooth" ? 800 : 80);
+    let attempts = 0;
+    const reveal = () => {
+      const node = document.getElementById(`s${target}`);
+      if (node) {
+        node.scrollIntoView({ block: "center", behavior });
+        return;
+      }
+      if (attempts++ < 40) requestAnimationFrame(reveal);
+    };
+    requestAnimationFrame(reveal);
+  }, [cues.length, pagination.anchor, pagination.goToCue, preferences.paged]);
+
+  const changePreferences = useCallback((patch: Partial<ReaderPreferences>) => {
+    if (patch.paged !== undefined && patch.paged !== preferences.paged) {
+      pagination.anchor(selected);
+      pendingReveal.current = selected;
+      modeSwitchTarget.current = selected;
+    }
+    update(patch);
+  }, [pagination.anchor, preferences.paged, selected, update]);
 
   useEffect(() => {
     let local = false;
@@ -176,6 +216,11 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
   }, [articleId, completing, progress.complete, unit?.bookId]);
 
   useEffect(() => () => manualStop.current?.(), []);
+  useEffect(() => () => {
+    retranslateRun.current += 1;
+    retranslateStop.current?.();
+    retranslateStop.current = null;
+  }, []);
 
   const retryFetch = useCallback(async () => {
     if (fetchRetrying) return;
@@ -268,33 +313,59 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
   }, [notice]);
 
   useEffect(() => {
-    if (initialSentence === undefined || handledAnchor.current === initialSentence || !pagination.pages.length || !cues.length) return;
-    const target = Math.max(0, Math.min(cues.length - 1, initialSentence));
-    setSelected(target);
-    pagination.goToCue(target);
-    handledAnchor.current = initialSentence;
-    restored.current = true;
-  }, [cues.length, initialSentence, pagination.goToCue, pagination.pages.length]);
+    restoreStarted.current = false;
+    handledAnchor.current = null;
+    setRestored(false);
+    setSelected(0);
+  }, [articleId]);
 
   useEffect(() => {
-    if (restored.current || progress.initialSentence === null || !pagination.pages.length) return;
-    const target = Math.max(0, Math.min(cues.length - 1, progress.initialSentence));
-    setSelected(target);
-    pagination.goToCue(target);
-    restored.current = true;
-  }, [cues.length, pagination.goToCue, progress.initialSentence]);
-
-  useEffect(() => {
-    if (pagination.page) {
-      setSelected(value => value < pagination.page!.start || value > pagination.page!.end ? pagination.page!.start : value);
+    if (restoreStarted.current || !progress.initialReady || !pagination.pages.length || !cues.length) return;
+    const target = initialSentence !== undefined ? initialSentence : progress.initialSentence;
+    restoreStarted.current = true;
+    handledAnchor.current = initialSentence ?? null;
+    setRestored(true);
+    if (target === null) {
+      setSelected(0);
+      pagination.anchor(cues[0].i);
+      return;
     }
-  }, [pagination.page]);
+    revealCue(target, "auto");
+  }, [cues, initialSentence, pagination.anchor, pagination.pages.length, progress.initialReady, progress.initialSentence, revealCue]);
+
+  useEffect(() => {
+    if (!restored || initialSentence === undefined || handledAnchor.current === initialSentence) return;
+    handledAnchor.current = initialSentence;
+    revealCue(initialSentence, "auto");
+  }, [initialSentence, restored, revealCue]);
+
+  useEffect(() => {
+    const target = pendingReveal.current;
+    if (target === null || !pagination.pages.length || !cues.length) return;
+    pendingReveal.current = null;
+    revealCue(target, "auto");
+  }, [cues.length, pagination.pages.length, preferences.paged, revealCue]);
+
+  useEffect(() => {
+    if (!pagination.page) return;
+    if (modeSwitchTarget.current !== null) {
+      if (modeSwitchTarget.current >= pagination.page.start && modeSwitchTarget.current <= pagination.page.end) {
+        modeSwitchTarget.current = null;
+      }
+      return;
+    }
+    if (selected < pagination.page.start || selected > pagination.page.end) {
+      setSelected(pagination.page.start);
+      pagination.anchor(pagination.page.start);
+    }
+  }, [pagination.anchor, pagination.page, selected]);
 
   useEffect(() => {
     if (preferences.paged) return;
     const onScroll = () => {
       const max = document.documentElement.scrollHeight - innerHeight;
       setScrollProgress(max > 0 ? Math.round((scrollY / max) * 100) : 0);
+      if (performance.now() < suppressScrollUntil.current) return;
       const paper = paperRef.current;
       if (!paper) return;
       const sentences = paper.querySelectorAll<HTMLElement>(".reader-sentence[data-cue]");
@@ -302,7 +373,10 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
         const rect = sentence.getBoundingClientRect();
         if (rect.bottom > 120) {
           const index = Number(sentence.dataset.cue);
-          if (Number.isInteger(index)) setSelected(value => value === index ? value : index);
+          if (Number.isInteger(index)) {
+            setSelected(value => value === index ? value : index);
+            pagination.anchor(index);
+          }
           break;
         }
       }
@@ -310,7 +384,7 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, [preferences.paged]);
+  }, [pagination.anchor, preferences.paged]);
 
   const toggleSentence = useCallback(async (cue: ReaderCue) => {
     const existing = savedSentences.get(cue.text);
@@ -426,20 +500,24 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
   }, [highlights]);
 
   const jumpToCue = useCallback((index: number) => {
-    setSelected(index);
-    if (preferences.paged) pagination.goToCue(index);
-    window.setTimeout(() => document.getElementById(`s${index}`)?.scrollIntoView({ block: "center", behavior: "smooth" }), 20);
-  }, [pagination.goToCue, preferences.paged]);
+    revealCue(index, "smooth");
+  }, [revealCue]);
 
   const retranslate = useCallback(async () => {
     if (retranslating) return;
+    const run = ++retranslateRun.current;
+    retranslateStop.current?.();
+    retranslateStop.current = null;
     tts.stop();
     setRetranslating(true);
     setNotice("已开始重新翻译，完成后会自动刷新。");
     try {
       const job = await api<{ id: string }>(`/api/reading/${encodeURIComponent(articleId)}/retranslate`, { method: "POST" });
-      subscribeJob(job.id, {
+      if (run !== retranslateRun.current) return;
+      retranslateStop.current = subscribeJob(job.id, {
         onDone: () => {
+          if (run !== retranslateRun.current) return;
+          retranslateStop.current = null;
           setNotice("译文与标注已更新。");
           setRetranslating(false);
           setLesson(null);
@@ -447,11 +525,14 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
           void reload();
         },
         onError: reason => {
+          if (run !== retranslateRun.current) return;
+          retranslateStop.current = null;
           setNotice(reason.message || "重新翻译失败。");
           setRetranslating(false);
         },
       });
     } catch (reason) {
+      if (run !== retranslateRun.current) return;
       setNotice(reason instanceof Error ? reason.message : String(reason));
       setRetranslating(false);
     }
@@ -494,7 +575,7 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
       speaking={tts.speaking}
       chapterAvailable={Boolean(unit.bookId)}
       retranslating={retranslating}
-      onChange={update}
+        onChange={changePreferences}
       onFocus={() => setFocusOpen(value => !value)}
       onChapter={() => setChapterOpen(true)}
       onSpeak={() => tts.start(preferences.paged ? pagination.page?.start || selected : selected)}

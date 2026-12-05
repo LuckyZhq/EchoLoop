@@ -4,6 +4,19 @@ import type { ReaderCue } from "./types";
 
 const neuralAccents = new Set(["uk", "uk-male", "us"]);
 
+function releaseAudio(player: HTMLAudioElement | null) {
+  if (!player) return;
+  player.onended = null;
+  player.onerror = null;
+  try { player.pause(); } catch { /* already detached */ }
+  try {
+    player.removeAttribute("src");
+    player.load();
+  } catch {
+    /* audio element may no longer be usable */
+  }
+}
+
 function fallbackVoice(text: string, rate: number, onEnd: () => void) {
   if (!("speechSynthesis" in window)) return false;
   speechSynthesis.cancel();
@@ -17,8 +30,14 @@ function fallbackVoice(text: string, rate: number, onEnd: () => void) {
   if (voice) utterance.voice = voice;
   utterance.lang = voice?.lang || language;
   utterance.rate = rate;
-  utterance.onend = onEnd;
-  utterance.onerror = onEnd;
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    onEnd();
+  };
+  utterance.onend = finish;
+  utterance.onerror = finish;
   speechSynthesis.speak(utterance);
   return true;
 }
@@ -31,7 +50,7 @@ export function useReaderSpeech(cues: ReaderCue[], onSentence: (index: number) =
 
   const stop = useCallback(() => {
     run.current += 1;
-    audio.current?.pause();
+    releaseAudio(audio.current);
     audio.current = null;
     if ("speechSynthesis" in window) speechSynthesis.cancel();
     setSpeaking(false);
@@ -57,19 +76,34 @@ export function useReaderSpeech(cues: ReaderCue[], onSentence: (index: number) =
     };
     const neural = readPref("ttsEngine") === "neural" && neuralAccents.has(readPref("voice"));
     if (!neural) {
-      fallbackVoice(cue.text, 0.95, next);
+      if (!fallbackVoice(cue.text, 0.95, next)) {
+        setSpeaking(false);
+        setCurrent(null);
+      }
       return;
     }
-    audio.current?.pause();
+    releaseAudio(audio.current);
     const player = new Audio(`/api/tts?${new URLSearchParams({ text: cue.text, accent: readPref("voice"), speed: "0.95" })}`);
     audio.current = player;
-    player.onended = next;
-    player.onerror = () => {
-      if (token === run.current) fallbackVoice(cue.text, 0.95, next);
+    let fellBack = false;
+    const fail = () => {
+      if (token !== run.current || fellBack) return;
+      fellBack = true;
+      if (audio.current === player) audio.current = null;
+      releaseAudio(player);
+      if (!fallbackVoice(cue.text, 0.95, next)) {
+        setSpeaking(false);
+        setCurrent(null);
+      }
     };
-    void player.play().catch(() => {
-      if (token === run.current) fallbackVoice(cue.text, 0.95, next);
-    });
+    player.onended = () => {
+      if (token !== run.current) return;
+      if (audio.current === player) audio.current = null;
+      releaseAudio(player);
+      next();
+    };
+    player.onerror = fail;
+    void player.play().catch(fail);
   }, [cues, onSentence]);
 
   const start = useCallback((index = 0) => {
@@ -81,12 +115,27 @@ export function useReaderSpeech(cues: ReaderCue[], onSentence: (index: number) =
 
   const speakOne = useCallback((index: number) => {
     stop();
+    const token = run.current;
     const cue = cues[index];
     if (!cue) return;
     if (readPref("ttsEngine") === "neural" && neuralAccents.has(readPref("voice"))) {
       const player = new Audio(`/api/tts?${new URLSearchParams({ text: cue.text, accent: readPref("voice"), speed: "0.95" })}`);
       audio.current = player;
-      void player.play().catch(() => fallbackVoice(cue.text, 0.95, () => {}));
+      let fellBack = false;
+      const fail = () => {
+        if (token !== run.current || fellBack) return;
+        fellBack = true;
+        if (audio.current === player) audio.current = null;
+        releaseAudio(player);
+        fallbackVoice(cue.text, 0.95, () => {});
+      };
+      player.onended = () => {
+        if (token !== run.current) return;
+        if (audio.current === player) audio.current = null;
+        releaseAudio(player);
+      };
+      player.onerror = fail;
+      void player.play().catch(fail);
     } else {
       fallbackVoice(cue.text, 0.95, () => {});
     }
