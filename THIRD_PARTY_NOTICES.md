@@ -29,3 +29,10 @@ IELTS Study uses the following data and software. Each keeps its own license.
 | [espeak-ng](https://github.com/espeak-ng/espeak-ng) (via espeakng-loader) / [phonemizer](https://github.com/bootphon/phonemizer) | Turning English text into British or American pronunciation for the voice model | GPL-3.0 |
 
 Interface translations other than English and Chinese were generated with a large language model (DeepSeek).
+
+## Modern frontend (optional)
+
+| Name | Used for | License |
+|---|---|---|
+| [Looseleaf](https://github.com/kevintngo/looseleaf) | Selected React UI components, Ink drawing engine, Kevin Sans, paper theme; pinned source in frontend/ | MIT (see frontend/LICENSE.looseleaf) |
+| IBM Plex Mono | Monospaced type | SIL OFL 1.1 (see package license) |

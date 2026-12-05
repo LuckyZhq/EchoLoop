@@ -590,8 +590,14 @@ def make_handler(app: App):
             pass
 
         # ------------------------------------------------------------ helpers
-        def _json(self, obj, status=200):
+        def _language(self):
             lang = i18n.load(self.headers.get("Accept-Language"))
+            if self.headers.get("X-EchoLoop-UI") == "zh-CN":
+                lang = {**lang, "ui": "zh-CN"}
+            return lang
+
+        def _json(self, obj, status=200):
+            lang = self._language()
             if lang["ui"] != "zh-CN" or lang["zh"] != "zh-CN":
                 obj = localize(obj, urlparse(self.path).path, lang)
             body = json.dumps(obj, ensure_ascii=False).encode()
@@ -603,7 +609,7 @@ def make_handler(app: App):
             self.wfile.write(body)
 
         def _stream(self, initial, snapshot, finished, timeout=None, fingerprint=None):
-            lang = i18n.load(self.headers.get("Accept-Language"))
+            lang = self._language()
             path = urlparse(self.path).path.removesuffix("/stream")
             started = last_sent = time.monotonic()
             previous = None
@@ -722,7 +728,9 @@ def make_handler(app: App):
                     ".mjs": "application/javascript; charset=utf-8",
                     ".css": "text/css; charset=utf-8",
                 }.get(path.suffix.lower())
-            if path.suffix.lower() in (".html", ".js", ".mjs") and STATIC_DIR.resolve() in path.resolve().parents:
+            # Vite bundles contain compiled code and must not be rewritten by legacy i18n.
+            is_modern_asset = (STATIC_DIR / "modern").resolve() in path.resolve().parents
+            if path.suffix.lower() in (".html", ".js", ".mjs") and STATIC_DIR.resolve() in path.resolve().parents and not is_modern_asset:
                 # pages and scripts in the interface language; never cached, so a language switch shows at once
                 body = i18n.page(path, i18n.load(self.headers.get("Accept-Language"))["ui"])
                 self.send_response(200)
@@ -794,6 +802,8 @@ def make_handler(app: App):
             q = parse_qs(u.query)
             if p.startswith(LOCAL_ONLY) and not self._local_request():
                 return self._json({"error": "这个设置只能在电脑上查看和修改。"}, 403)
+            if p.rstrip("/") == "/modern":
+                return self._file(STATIC_DIR / "modern" / "index.html", "text/html; charset=utf-8")
             if p == "/":
                 return self._file(STATIC_DIR / "home.html", "text/html; charset=utf-8")
             if p in ("/listening", "/index.html"):
@@ -1967,11 +1977,11 @@ def stop() -> int:
     return 1
 
 
-def main(open_browser: bool = True, restart: bool = False):
+def main(open_browser: bool = True, restart: bool = False, restart_stale: bool = True):
     LIBRARY_DIR.mkdir(parents=True, exist_ok=True)
     say("EchoLoop 启动中…")
     url = f"http://{HOST}:{PORT}/"
-    if _already_running(url) and (restart or _running_is_stale(url)):
+    if _already_running(url) and (restart or (restart_stale and _running_is_stale(url))):
         if not restart:
             say("后台运行的是旧版本，正在换成最新代码…")
         if _request_shutdown(url) or _stop_running_instance():

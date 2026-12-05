@@ -51,6 +51,8 @@ uv run echoloop
 
 Open [http://127.0.0.1:8765](http://127.0.0.1:8765) in your browser. The first launch installs dependencies and downloads the offline dictionary, so give it a few minutes.
 
+On Windows, install Node.js and npm, then double-click `EchoLoop-modern.bat` to start both services and open the work-in-progress React preview. Press Enter or Ctrl+C to stop processes started by the launcher; compatible services that were already running are left alone.
+
 ### Import a classic
 
 Import an EPUB into the classics bookshelf:

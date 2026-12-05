@@ -73,3 +73,21 @@ transfer/
 ref/
 .playwright-cli/
 repomix-output-echolop.md
+
+# React frontend build output (rebuild via frontend/npm run build)
+/src/echoloop/static/modern/
+!tests/test_modern_frontend.py
+!tests/test_modern_data_settings.py
+!tests/test_modern_speech_settings.py
+!tests/test_modern_translation_settings.py
+!tests/test_start_modern.py
+!tests/test_modern_theme.py
+!tests/test_i18n_concurrency.py
+!tests/test_modern_search.py
+!tests/test_modern_appearance.py
+!tests/test_modern_libraries.py
+!tests/test_modern_dictionary.py
+!tests/test_modern_study.py
+
+
+frontend/node_modules/*

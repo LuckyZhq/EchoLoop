@@ -24,7 +24,7 @@ UI_DIR = Path(__file__).with_name("i18n")
 EN_PATH = UI_DIR / "en.json"
 ZH_VARIANTS = {"zh-CN": "简体中文", "zh-TW": "繁體中文（台灣用語）"}
 SETTINGS_PATH = LIBRARY_DIR / "language.json"  # next to profile.json, so a test library keeps its own
-_lock = threading.Lock()
+_lock = threading.RLock()
 
 
 def ui_languages() -> dict[str, str]:
@@ -66,10 +66,11 @@ def from_browser(accept: str | None) -> str | None:
 
 
 def _read() -> dict | None:
-    try:
-        return json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
+    with _lock:
+        try:
+            return json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
 
 
 def _normalize(s: dict) -> dict:
