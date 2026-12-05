@@ -1,8 +1,9 @@
 # EchoLoop 现代前端阶段验收（2026-12-05 更新）
 
 ## 实际检查
-- 2026-12-05 状态：六业务路由（精听、阅读、词书、生词、句子、错句）与首页、搜索、五类设置、目标、复习、语音知识均已迁移；公共词典与标注已接入句子页。阅读详情与精听播放器仍保留旧版，默认入口未切换。
-- 2026-12-05 收尾：句子/错句的计数、练习切换、评分分档、错词划线、跳转按钮与空态已对齐旧版；精听库补齐“粘贴链接”与 Ctrl+V 自动导入提示；设置补上 API 用量卡片，词书与学习设置的目标/复习入口改走 React 路由；`test_modern_dictionary.py`、`test_modern_study.py` 已纳入 Git 白名单。`npm run typecheck`、`npm run build` 通过；`pytest tests -q --continue-on-collection-errors --ignore=tests/test_start_modern.py` 为 664 passed、1 skipped、1 个既有收集错误（`tests/test_cet6.py`）。
+- 2026-12-05 状态：六业务路由（精听、阅读、词书、生词、句子、错句）与首页、搜索、五类设置、目标、复习、语音知识均已迁移；阅读详情已迁到 `#/reader/<id>`，旧 `/reading/<id>` 保留回退；精听播放器仍保留旧版，默认入口未切换。
+- 2026-12-05 阅读器：`test_modern_reader.py` 以隔离数据、真实 Python 服务与 Chrome/CDP 覆盖加载/空态/404、失败恢复表单、SSE 外刊刷新、分页/页缘翻页与图片、双语、译文语言不匹配提示、书签恢复、`?s=` 深链、章节抽屉、词卡、句子收藏、精讲、语流音变、高亮、摘要标记已读、重新翻译确认、快捷键与 390px 窄屏。真实 TTS、阅读器内 MDX iframe、章节生成/实际重译、手动恢复提交、未缓存外刊抓取、护眼配色全组合和部分摘要链接尚未实机验证。
+- 2026-12-05 收尾：句子/错句的计数、练习切换、评分分档、错词划线、跳转按钮与空态已对齐旧版；精听库补齐“粘贴链接”与 Ctrl+V 自动导入提示；设置补上 API 用量卡片，词书与学习设置的目标/复习入口改走 React 路由；`test_modern_dictionary.py`、`test_modern_study.py`、`test_modern_reader.py` 已纳入 Git 白名单。`npm run typecheck`、`npm run build` 通过；`pytest tests -q --continue-on-collection-errors --ignore=tests/test_start_modern.py` 为 666 passed、1 skipped、1 个既有收集错误（`tests/test_cet6.py`）。
 - 历史记录（2026-12-04）：新版八个测试文件 20 passed，主 JS 698.29 kB；CDP `returnByValue` 序列化 DOM 节点与 fixture 签名问题已在后续修复。失败项现已通过，不再作为当前结论。
 - 历史结论（2026-12-04）：App 仅有 home/settings 两种业务页面，资料库、生词本、目标、复习、阅读器和精听跳转旧版；已被 2026-12-05 的六业务路由与目标/复习/语音知识迁移取代，保留作审计轨迹。
 - React 端已无 i18n.ts 或界面语言消费者，导航、搜索、设置均固定简体中文；外观与旧版共享 appearance/colorScheme，护眼配色仅作用于阅读器。
@@ -22,8 +23,8 @@
 index.html/index.js -> 精听资料库（/api/library、现有导入任务/SSE/轮询）；reading.html/reading.js -> 阅读资料库（/api/classics 与已有文章接口）；wordbook/vocab/sentences/mistakes -> 生词与收藏管理，复用原数据契约。每个页面独立切换链接，详情尚未迁移时保留旧跳转。
 ### 3. 学习模块
 goals/review/knowledge/speaking/writing 等，保持计划、测评、SRS 与语流音变后端，验证写操作与原记录兼容。
-### 4. 阅读器与公共查词/标注（词典部分完成）
-公共词典、词卡、按需 MDX、英英/双解、收藏与标为认识已迁移并接入句子页；下一步迁移 article.js 的分页/进度/语境分析，保持 Range/选区及历史标注兼容。MDX HTML 只能进 `sandbox=""` iframe，不注入主文档。
+### 4. 阅读器与公共查词/标注（阅读器已接入，部分功能待实机）
+公共词典、词卡、按需 MDX、英英/双解、收藏与标为认识已迁移，并同时接入句子页与阅读器。`article.js` 的加载、外刊 SSE、分页、进度、章节、选区/标注、精讲、语流音变、摘要与快捷键已由 `features/reader` 实现；复用了 `MarkedText`/`WordCard`/`MdxPanel`、`LessonContent` 与 `ConnectedLine`。旧 `/reading/<id>` 仍可直接访问，React 内部链接统一走 `#/reader`。MDX HTML 仍只进 `sandbox=""` iframe，不注入主文档。剩余验收集中在真实音频、词典 iframe、生成任务和少数交互细节。
 ### 5. 精听播放器
 保留媒体 DOM 生命周期、字幕同步、循环/暂停/听写/快捷键、标注与进度。对高频时间更新测性能，复用词典与标注。
 ### 6. 发布切换

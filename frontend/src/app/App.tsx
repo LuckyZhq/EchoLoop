@@ -20,13 +20,14 @@ const MistakesPage = lazy(() => import("@/features/mistakes/MistakesPage").then(
 const GoalsPage = lazy(() => import("@/features/goals/GoalsPage").then(module => ({ default: module.GoalsPage })));
 const ReviewPage = lazy(() => import("@/features/review/ReviewPage").then(module => ({ default: module.ReviewPage })));
 const KnowledgePage = lazy(() => import("@/features/knowledge/KnowledgePage").then(module => ({ default: module.KnowledgePage })));
+const ArticleReaderPage = lazy(() => import("@/features/reader/ArticleReaderPage").then(module => ({ default: module.ArticleReaderPage })));
 const DataSettings = lazy(() => import("@/features/settings/DataSettings").then(module => ({ default: module.DataSettings })));
 const SpeechSettings = lazy(() => import("@/features/settings/SpeechSettings").then(module => ({ default: module.SpeechSettings })));
 const TranslationSettings = lazy(() => import("@/features/settings/TranslationSettings").then(module => ({ default: module.TranslationSettings })));
 
 type Group = "appearance" | "playback" | "study" | "services" | "data";
-type Page = "home" | "listening" | "reading" | "wordbook" | "vocab" | "sentences" | "mistakes" | "goals" | "review" | "knowledge" | "settings";
-interface Route { page: Page; group: Group }
+type Page = "home" | "listening" | "reading" | "reader" | "wordbook" | "vocab" | "sentences" | "mistakes" | "goals" | "review" | "knowledge" | "settings";
+interface Route { page: Page; group: Group; articleId?: string; anchor?: number }
 const groups: [Group, string][] = [["appearance", "外观与阅读"], ["playback", "播放"], ["study", "学习"], ["services", "模型与服务"], ["data", "数据与词典"]];
 const pages: Page[] = ["home", "listening", "reading", "wordbook", "vocab", "sentences", "mistakes", "goals", "review", "knowledge", "settings"];
 const navGroups: { title?: string; links: [string, string][] }[] = [
@@ -36,17 +37,23 @@ const navGroups: { title?: string; links: [string, string][] }[] = [
 ];
 
 function readRoute(): Route {
-  const [path] = location.hash.replace(/^#\/?/, "").split("?");
+  const [path, query] = location.hash.replace(/^#\/?/, "").split("?");
   const [first, second] = path.split("/");
   if (first === "dictionary") return { page: "settings", group: "data" };
   if (first === "settings") return { page: "settings", group: groups.find(([group]) => group === second)?.[0] ?? "appearance" };
+  if (first === "reader" && second) {
+    const raw = query ? new URLSearchParams(query).get("s") : null;
+    const anchor = raw !== null && Number.isInteger(Number(raw)) ? Math.max(0, Number(raw)) : undefined;
+    return { page: "reader", group: "appearance", articleId: decodeURIComponent(second), anchor };
+  }
   return { page: pages.includes(first as Page) ? first as Page : "home", group: "appearance" };
 }
 
-function PageContent({ page }: { page: Exclude<Page, "settings"> }) {
+function PageContent({ page, articleId, anchor }: { page: Exclude<Page, "settings">; articleId?: string; anchor?: number }) {
   if (page === "home") return <HomePage />;
   if (page === "listening") return <ListeningLibrary />;
   if (page === "reading") return <ReadingLibrary />;
+  if (page === "reader" && articleId) return <ArticleReaderPage key={articleId} articleId={articleId} initialSentence={anchor} />;
   if (page === "wordbook") return <WordbookPage />;
   if (page === "vocab") return <VocabularyPage />;
   if (page === "sentences") return <SentencesPage />;
@@ -97,16 +104,16 @@ export function App() {
         <GlobalSearch />
         <nav className="mt-6 flex flex-col gap-1" aria-label="主要导航">
           {navGroups.map((group, index) => <div className="nav-group" key={group.title || index}>{group.title && <p className="nav-group-title">{group.title}</p>}{group.links.map(([label, href]) => {
-            const active = href === `#/${current.page}`;
+            const active = href === `#/${current.page === "reader" ? "reading" : current.page}`;
             return <a key={href} className={"nav-link " + (active ? "active" : "")} href={href} aria-current={active ? "page" : undefined}>{label}</a>;
           })}</div>)}
-          <a className={"nav-link " + (current.page === "settings" ? "active" : "")} href="#/settings" aria-current={current.page === "settings" ? "page" : undefined}>设置</a>
+        <a className={"nav-link " + (current.page === "settings" ? "active" : "")} href="#/settings" aria-current={current.page === "settings" ? "page" : undefined}>设置</a>
         </nav>
         <p className="mt-8 text-xs leading-relaxed text-muted-foreground">未迁移的模块继续使用原界面。<a className="underline" href={legacyUrl("/")}>返回原版首页</a></p>
       </aside>
       <main className="notebook-main">
         <Suspense fallback={<p role="status" className="page-loading">正在加载…</p>}>
-          {current.page !== "settings" ? <PageContent page={current.page} /> : <>
+          {current.page !== "settings" ? <PageContent page={current.page} articleId={current.articleId} anchor={current.anchor} /> : <>
             <header className="mb-5 flex flex-wrap items-center justify-between gap-4">
               <div><p className="font-hand text-lg text-muted-foreground">偏好设置</p><h1 className="text-3xl font-semibold tracking-tight">设置</h1></div>
               <Button asChild variant="outline" size="sm"><a href={legacyUrl("/settings")}>原版完整设置</a></Button>

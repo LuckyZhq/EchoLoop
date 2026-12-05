@@ -311,7 +311,7 @@ export function ReadingLibrary() {
       const done = await runJob(created, setJob);
       setBusy(false); setText(""); setTitle(""); setJob(null); setNotice("文章已创建。");
       await loadArticles();
-      if (done.articleId) location.href = legacyUrl(`/reading/${encodeURIComponent(String(done.articleId))}`);
+      if (done.articleId) location.hash = `#/reader/${encodeURIComponent(String(done.articleId))}`;
     } catch (reason) { setBusy(false); setError(String((reason as Error).message || reason)); }
   };
   const importEpub = async (file: File, overwrite = false) => {
@@ -341,13 +341,13 @@ export function ReadingLibrary() {
     setBusy(true); setError(""); setNotice("");
     try {
       const result = await api<{ articleId?: string; job?: JobState; error?: string }>("/api/classics/open", { method: "POST", body: JSON.stringify({ bookId: book.id, chapterIndex: chapter.chapterIndex }) });
-      if (result.articleId) { location.href = legacyUrl(`/reading/${encodeURIComponent(result.articleId)}`); return; }
+      if (result.articleId) { location.hash = `#/reader/${encodeURIComponent(result.articleId)}`; return; }
       if (!result.job) throw new Error(result.error || "无法打开章节");
       setJob(result.job);
       const done = await runJob(result.job, setJob);
       const all = await api<Article[]>("/api/reading");
       const article = all.find(item => item.section === "classic" && (item as Article & { bookId?: string }).bookId === book.id && (item as Article & { chapterIndex?: number }).chapterIndex === chapter.chapterIndex);
-      if (article) location.href = legacyUrl(`/reading/${encodeURIComponent(article.id)}`);
+      if (article) location.hash = `#/reader/${encodeURIComponent(article.id)}`;
       else setNotice(done.error || "章节已处理，请返回书架重试。");
     } catch (reason) { setError(String((reason as Error).message || reason)); }
     finally { setBusy(false); }
@@ -506,7 +506,7 @@ export function ReadingLibrary() {
       <div className="section-heading"><div className="topic-chips"><button type="button" className={!topic ? "active" : ""} aria-pressed={!topic} onClick={() => chooseTopic("")}>全部</button>{topics.map(item => <button key={item} type="button" className={topic === item ? "active" : ""} aria-pressed={topic === item} onClick={() => chooseTopic(item)}>{item}</button>)}</div><div className="flex items-center gap-2"><span className="text-xs text-muted-foreground">{topic || "全部"} · {filteredPeriodicals.length} 篇</span><Button size="sm" variant="outline" disabled={busy} onClick={syncPeriodicals}>{busy ? "正在刷新…" : "刷新外刊"}</Button></div></div>
       {loading ? <p role="status" className="text-sm text-muted-foreground">正在读取外刊…</p> : filteredPeriodicals.length ? <div className="periodical-grid">{filteredPeriodicals.map(item => {
         const source = item.sourceName || item.cefr || item.levelLabel || item.level || "";
-        return <article key={item.id} className={`periodical-card${item.articleId ? " opened" : ""}`}><a href={legacyUrl(`/reading/${encodeURIComponent(item.articleId || item.id)}`)}>{item.coverImageLocal || item.coverImageUrl ? <img src={item.coverImageLocal || item.coverImageUrl} alt="" loading="lazy" /> : <span className="periodical-cover-placeholder">{item.category || item.topic || "阅读"}</span>}<div className="periodical-info"><div className="flex flex-wrap gap-1"><Badge tone="info">{item.category || item.topic || "其他"}</Badge>{source && <Badge>{source}</Badge>}</div><strong>{item.title}</strong><small>{item.contentCached || item.articleId ? `${item.wordCount || 0} 词 · ${item.readAt ? "读过" : "未读"}` : `未缓存 · 点击获取正文`}{item.publishedAt ? ` · ${item.publishedAt}` : ""}</small></div></a></article>;
+        return <article key={item.id} className={`periodical-card${item.articleId ? " opened" : ""}`}><a href={`#/reader/${encodeURIComponent(item.articleId || item.id)}`}>{item.coverImageLocal || item.coverImageUrl ? <img src={item.coverImageLocal || item.coverImageUrl} alt="" loading="lazy" /> : <span className="periodical-cover-placeholder">{item.category || item.topic || "阅读"}</span>}<div className="periodical-info"><div className="flex flex-wrap gap-1"><Badge tone="info">{item.category || item.topic || "其他"}</Badge>{source && <Badge>{source}</Badge>}</div><strong>{item.title}</strong><small>{item.contentCached || item.articleId ? `${item.wordCount || 0} 词 · ${item.readAt ? "读过" : "未读"}` : `未缓存 · 点击获取正文`}{item.publishedAt ? ` · ${item.publishedAt}` : ""}</small></div></a></article>;
       })}</div> : <EmptyState title="暂无外刊文章" detail="可点击右上角「刷新外刊」同步最新内容。" />}
     </section>}
 
@@ -539,7 +539,7 @@ export function ReadingLibrary() {
     {tab === "mine" && <section className="space-y-5">
       <form className="import-panel" onSubmit={submitArticle}><div className="section-heading"><h2>粘贴文章</h2><span className="text-xs text-muted-foreground">{engineHint} · <a className="text-link" href={legacyUrl("/settings/services#translation")}>更换</a></span></div><input value={title} maxLength={120} onChange={event => setTitle(event.target.value)} placeholder="标题（可不填）" aria-label="文章标题" /><textarea rows={9} value={text} onChange={event => setText(event.target.value)} placeholder="在这里粘贴英文文章。段落之间空一行或换行即可。" aria-label="英文文章" spellCheck={false} /><div className="form-footer"><span className="text-xs text-muted-foreground">{(text.match(/[A-Za-z][A-Za-z'’-]*/g) || []).length} 词</span><Button type="submit" disabled={busy}>{busy ? "处理中…" : "开始精读 →"}</Button></div></form>
       <div className="section-heading"><h2>我的文章</h2><span className="text-xs text-muted-foreground">{articles.length ? `${articles.length} 篇` : ""}</span></div>
-      {articles.length ? <div className="article-list">{articles.map(article => <article className="article-item" key={article.id}><a href={legacyUrl(`/reading/${encodeURIComponent(article.id)}`)}><strong>{article.title}{article.ai && <Badge tone="info">AI 写的</Badge>}</strong><p>{article.preview}</p><small>{article.wordCount} 词 · {article.sentenceCount} 句 · {article.translator === "local" ? "本地翻译" : article.translatorModel || "API 翻译"} · {new Date(article.created * 1000).toLocaleDateString("zh-CN")}</small></a><Button size="xs" variant="ghost" onClick={() => setDeleteArticle(article)}>删除</Button></article>)}</div> : <EmptyState title="还没有自己的文章" detail="粘贴一篇英文文章开始精读。" />}
+      {articles.length ? <div className="article-list">{articles.map(article => <article className="article-item" key={article.id}><a href={`#/reader/${encodeURIComponent(article.id)}`}><strong>{article.title}{article.ai && <Badge tone="info">AI 写的</Badge>}</strong><p>{article.preview}</p><small>{article.wordCount} 词 · {article.sentenceCount} 句 · {article.translator === "local" ? "本地翻译" : article.translatorModel || "API 翻译"} · {new Date(article.created * 1000).toLocaleDateString("zh-CN")}</small></a><Button size="xs" variant="ghost" onClick={() => setDeleteArticle(article)}>删除</Button></article>)}</div> : <EmptyState title="还没有自己的文章" detail="粘贴一篇英文文章开始精读。" />}
     </section>}
 
     <ConfirmDialog open={!!deleteBook} title={`确定删除《${deleteBook?.zhTitle || deleteBook?.title || ""}》吗？`} description="将移除本书章节与阅读进度，已收藏的词句会保留。" confirmLabel="删除" danger busy={busy} onConfirm={removeBook} onOpenChange={open => !open && setDeleteBook(null)} />

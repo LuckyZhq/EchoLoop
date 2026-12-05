@@ -2,7 +2,7 @@
 
 ## 目标和范围
 个人使用，React 界面固定简体中文，取消界面国际化需求。保留英语学习正文、英汉翻译、英英/双解朗文、ASR/TTS、音标和口音。翻译目标语言与界面语言区分，默认中文，沿用现有翻译数据契约，不擅自覆盖既有设置。旧版 i18n 及语言 API 在旧页面仍依赖时保留，待最终切换再清理；仅在确认无消费者后移除新增的 /api/ui-translations。停止 RTL 与多语言测试投入，按新契约调整测试但不掩盖其他失败。
-本阶段从 home/settings/search 扩展到精听资料库、阅读资料库、词书/生词、收藏句子、错句本。阅读详情、播放器、复习、目标编辑仍保留旧路由；不切换默认入口，不删除旧前端。
+本阶段从 home/settings/search 扩展到精听资料库、阅读资料库、词书/生词、收藏句子、错句本；阅读详情已随后迁到 `#/reader/<id>`，旧 `/reading/<id>` 保留回退。播放器仍保留旧路由；不切换默认入口，不删除旧前端。
 
 ## A. 基线收尾（先做）
 - 2026-12-04 实际验收 90 passed、1 failed；主 JS 698.29 kB（gzip 346.37 kB）。
@@ -36,4 +36,4 @@ E4 错句本：GET /api/mistakes、POST /api/dictation/{videoId}；按来源分�
 每个模块先列旧功能清单，再实现、测试、接通新版路由，已迁移模块不回退旧列表，未迁移详情保留旧入口。正常、空、加载、异常、重复提交、刷新/返回、深链、危险操作、窄屏/主题/键盘均覆盖。测试数据隔离，不操作真实学习资料/密钥/备份/模型。
 已有测试：test_video_import_upgrade.py、test_job_stream_frontend.py、test_streams.py、test_reading_library.py、test_reading_nav_upgrades.py、test_classics_web.py、test_epub_pipeline.py、test_wordbook.py、test_vocab_sources_and_meanings.py、test_sentences_upgrade.py、test_review.py、test_search.py、test_module_pages.py。新增各 React 业务浏览器测试，并确保 Git 不忽略。
 每批 npm run typecheck、npm run build、pytest 相关测试及 git diff --check；最终 pytest tests -q --continue-on-collection-errors，已知错误单独报告。真实外部服务、模型、备份恢复/LAN 仍列待实机验证，不因迁移列表而宣称设置完全验收。
-完成定义：6 个新业务路由均真实 API 驱动，完整保留旧页面已有行为；无虚假数据或仅跳转旧列表；旧播放器/阅读详情/目标/复习跳转有效；构建、浏览器测试及回归通过或明确有阻塞；更新迁移表和共享记忆。随后才进入目标/复习/语音知识及公共词典与阅读器、播放器。
+完成定义：6 个新业务路由均真实 API 驱动，完整保留旧页面已有行为；无虚假数据或仅跳转旧列表；旧播放器/阅读详情/目标/复习跳转有效；构建、浏览器测试及回归通过或明确有阻塞；更新迁移表和共享记忆。目标/复习/语音知识、公共词典与阅读器已完成本轮接入，下一阶段集中迁移播放器并补齐阅读器实机验收。

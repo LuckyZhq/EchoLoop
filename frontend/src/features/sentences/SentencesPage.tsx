@@ -2,25 +2,20 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
-import { Badge, EmptyState, Notice, PageHeader } from "@/components/ui/page";
-import { api, legacyUrl } from "@/lib/api";
-import { dictationVerdict, fmtTime, formatMeaningHtml, gradeDictation, speak } from "@/lib/legacy";
+import { EmptyState, Notice, PageHeader } from "@/components/ui/page";
+import { api, legacyUrl, routeUrl } from "@/lib/api";
+import { dictationVerdict, fmtTime, gradeDictation, speak } from "@/lib/legacy";
 import { MarkedText } from "@/features/dictionary/MarkedText";
 import { WordCard } from "@/features/dictionary/WordCard";
 import { WordPopover } from "@/features/dictionary/WordPopover";
 import { useDictionary } from "@/features/dictionary/useDictionary";
 import { cueFor } from "@/features/dictionary/text";
 import type { Cue, Note, Source as DictSource } from "@/features/dictionary/types";
+import { LessonContent, lessonCue, type Lesson } from "./LessonContent";
 
 interface Sentence {
   id: string; text: string; zh?: string; added?: number; videoId?: string; articleId?: string; sentenceIndex?: number; time?: number; end?: number;
   sourceTitle?: string; media?: string; videoGone?: boolean; articleGone?: boolean;
-}
-interface Lesson {
-  source?: "local" | "api"; cached?: boolean; sentence?: string; translation?: string;
-  structure: { segment: string; role: string }[];
-  vocabulary: { word: string; lemma: string; pos?: string; meaning: string; tags?: string[]; phonetic?: string }[];
-  expressions: { phrase: string; explanation: string }[];
 }
 type Source = "all" | "video" | "article";
 interface PracticeState { typed: string; result?: ReturnType<typeof gradeDictation>; hint: boolean }
@@ -30,7 +25,7 @@ function sourceLabel(item: Sentence) {
   const title = (item.sourceTitle || "").trim();
   const wrapped = title ? (title.startsWith("《") ? title : `《${title}》`) : "";
   if (item.videoId && !item.videoGone) return <span>视频 · <a href={legacyUrl(`/player/${encodeURIComponent(item.videoId)}?t=${item.time || 0}`)}>{wrapped || "原视频"}{Number.isFinite(Number(item.time)) ? ` ${fmtTime(Number(item.time))}` : ""} ↗</a></span>;
-  if (item.articleId && !item.articleGone) return <span>文章 · <a href={legacyUrl(`/reading/${encodeURIComponent(item.articleId)}#s${item.sentenceIndex || 0}`)}>{wrapped || "原文章"} ↗</a></span>;
+  if (item.articleId && !item.articleGone) return <span>文章 · <a href={routeUrl(`/reading/${encodeURIComponent(item.articleId)}#s${item.sentenceIndex || 0}`)}>{wrapped || "原文章"} ↗</a></span>;
   if (item.videoId) return <span>视频（已删除）</span>;
   if (item.articleId) return <span>文章（已删除）</span>;
   return <span>{wrapped}</span>;
@@ -59,21 +54,6 @@ interface WordPopState {
   source: DictSource;
   wordIndex?: number;
   inline: boolean;
-}
-
-function lessonCue(item: Sentence | null, lesson: Lesson | null): Cue {
-  const cue = cueFor(item?.text || "", item?.zh || "", item?.sentenceIndex || 0);
-  cue.notes = {};
-  for (const word of lesson?.vocabulary || []) {
-    cue.notes[`w:${word.word}`] = {
-      type: "word", en: word.word, zh: word.meaning, pos: word.pos, phonetic: word.phonetic,
-      tags: word.tags || [], lemma: word.lemma || word.word, lookup: true,
-    };
-  }
-  for (const phrase of lesson?.expressions || []) {
-    cue.notes[`p:${phrase.phrase}`] = { type: "phrase", en: phrase.phrase, zh: phrase.explanation };
-  }
-  return cue;
 }
 
 export function SentencesPage() {
@@ -170,13 +150,13 @@ export function SentencesPage() {
   };
   const openLessonWord = (anchor: HTMLElement, note: Note) => {
     if (!lessonItem) return;
-    setPop({ anchor, note, cue: lessonCue(lessonItem, lesson), source: dictSource(lessonItem), inline: true });
+    setPop({ anchor, note, cue: lessonCue(lessonItem.text, lessonItem.zh || "", lesson, lessonItem.sentenceIndex || 0), source: dictSource(lessonItem), inline: true });
   };
   const toggleExpression = async (phrase: string, explanation: string) => {
     if (!lessonItem) return;
     const note: Note = { type: "phrase", en: phrase, zh: explanation };
     try {
-      const next = await dictionary.toggleSaved(note, lessonCue(lessonItem, lesson), dictSource(lessonItem));
+      const next = await dictionary.toggleSaved(note, lessonCue(lessonItem.text, lessonItem.zh || "", lesson, lessonItem.sentenceIndex || 0), dictSource(lessonItem));
       if (next !== null) setNotice(next ? "已收藏" : "已取消收藏");
     } catch (reason) { setError(String((reason as Error).message || reason)); }
   };
@@ -231,7 +211,7 @@ export function SentencesPage() {
           <p className="source-tags">{sourceLabel(item)}</p>
         </div> : <>
           <div className="sentence-body"><MarkedText className="sentence-en marked-text" text={item.text} learning={dictionary.saved} onWord={(word, index, event) => void openLookup(event.currentTarget, word, item, index)} />{item.zh && <p className="sentence-zh">{item.zh}</p>}<p className="source-tags">{sourceLabel(item)}</p></div>
-          <div className="sentence-actions">{item.media && <Button size="xs" variant="outline" onClick={() => playClip(item)}>原声</Button>}<Button size="xs" variant="outline" onClick={() => void speak(item.text)}>朗读</Button>{item.videoId && !item.videoGone && <Button size="xs" variant="outline" onClick={() => window.location.assign(legacyUrl(`/player/${encodeURIComponent(item.videoId!)}?t=${item.time || 0}`))}>跳转视频</Button>}{item.articleId && !item.articleGone && <Button size="xs" variant="outline" onClick={() => window.location.assign(legacyUrl(`/reading/${encodeURIComponent(item.articleId!)}#s${item.sentenceIndex || 0}`))}>跳转原文</Button>}<Button size="xs" variant="outline" onClick={() => void copy(item)}>复制</Button><Button size="xs" variant="outline" onClick={() => void openLesson(item)}>解析</Button><Button size="xs" variant="ghost" onClick={() => setRemove(item)}>删除</Button></div>
+          <div className="sentence-actions">{item.media && <Button size="xs" variant="outline" onClick={() => playClip(item)}>原声</Button>}<Button size="xs" variant="outline" onClick={() => void speak(item.text)}>朗读</Button>{item.videoId && !item.videoGone && <Button size="xs" variant="outline" onClick={() => window.location.assign(legacyUrl(`/player/${encodeURIComponent(item.videoId!)}?t=${item.time || 0}`))}>跳转视频</Button>}{item.articleId && !item.articleGone && <Button size="xs" variant="outline" onClick={() => window.location.assign(routeUrl(`/reading/${encodeURIComponent(item.articleId!)}#s${item.sentenceIndex || 0}`))}>跳转原文</Button>}<Button size="xs" variant="outline" onClick={() => void copy(item)}>复制</Button><Button size="xs" variant="outline" onClick={() => void openLesson(item)}>解析</Button><Button size="xs" variant="ghost" onClick={() => setRemove(item)}>删除</Button></div>
         </>}
       </article>;
     })}</div> : query ? <EmptyState title="没有找到符合当前筛选或搜索条件的金句。" /> : <EmptyState title="还没有金句摘录。" detail="在播放器右侧的逐句原文里，或文章里每句后面，点星标即可收入「金句摘录」。" />}
@@ -257,18 +237,12 @@ export function SentencesPage() {
         try { if (value === "auto") localStorage.removeItem("lessonEngine"); else localStorage.setItem("lessonEngine", value); } catch { /* ignore */ }
         if (lessonItem) void openLesson(lessonItem, false, value);
       }}><option value="auto">跟随设置</option><option value="local">本地解析</option><option value="api">AI 精讲</option></select></label><Button size="xs" variant="outline" disabled={lessonLoading} onClick={() => lessonItem && void openLesson(lessonItem, true)}>重新解析</Button></div>
-      {lessonLoading ? <p role="status">正在生成精讲…</p> : lessonError ? <Notice kind="error" retry={() => lessonItem && void openLesson(lessonItem)}>{lessonError}</Notice> : lesson ? <div className="lesson-content">
-        <section><h3>句子结构</h3><div className="lesson-structure">{lesson.structure.map((part, index) => <div key={index}><b>{part.segment}</b><span>{part.role}</span></div>)}</div></section>
-        <section><h3>重点词汇</h3>{lesson.vocabulary.length ? <div className="lesson-cards">{lesson.vocabulary.map((word, index) => {
-          const note = lessonCue(lessonItem, lesson).notes?.[`w:${word.word}`];
-          return <div className="lesson-card" key={`${word.lemma}-${index}`}><div><button type="button" className="word-link" title="查看释义与收藏" onClick={event => note && openLessonWord(event.currentTarget, note)}>{word.word}</button>{word.phonetic && <span className="phonetic">/{word.phonetic}/</span>}{word.pos && <Badge>{word.pos}</Badge>}</div><p>{word.meaning}</p>{!!word.tags?.length && <small>{word.tags.join(" · ")}</small>}</div>;
-        })}</div> : <p className="text-sm text-muted-foreground">这句没有额外的重点词。</p>}</section>
-        <section><h3>重点搭配</h3>{lesson.expressions.length ? <div className="lesson-cards">{lesson.expressions.map((expression, index) => {
-          const saved = dictionary.saved.has(expression.phrase.toLowerCase());
-          return <div className="lesson-card" key={index}><div><strong>{expression.phrase}</strong><button type="button" className={`lesson-save${saved ? " is-saved" : ""}`} title={saved ? "取消收藏短语" : "收藏短语"} aria-label={saved ? "取消收藏短语" : "收藏短语"} aria-pressed={saved} onClick={() => void toggleExpression(expression.phrase, expression.explanation)}><svg viewBox="0 0 24 24" aria-hidden="true" fill={saved ? "currentColor" : "none"} stroke="currentColor" strokeWidth={saved ? 0 : 1.8} strokeLinejoin="round"><path d="M12 3.7l2.6 5.3 5.8.85-4.2 4.1 1 5.75L12 17l-5.2 2.7 1-5.75-4.2-4.1 5.8-.85z" /></svg></button></div><p dangerouslySetInnerHTML={{ __html: formatMeaningHtml(expression.explanation) }} /></div>;
-        })}</div> : <p className="text-sm text-muted-foreground">这句没有固定搭配。</p>}</section>
-        {lesson.source && <p className="text-xs text-muted-foreground">来源：{lesson.source === "api" ? "API 模型" : "本地规则"}{lesson.cached ? " · 已缓存" : ""}</p>}
-      </div> : null}
+      {lessonLoading ? <p role="status">正在生成精讲…</p> : lessonError ? <Notice kind="error" retry={() => lessonItem && void openLesson(lessonItem)}>{lessonError}</Notice> : lesson ? <LessonContent
+        lesson={lesson}
+        saved={dictionary.saved}
+        onWord={(note, anchor) => openLessonWord(anchor, note)}
+        onToggleExpression={(phrase, explanation) => void toggleExpression(phrase, explanation)}
+      /> : null}
       {pop?.inline && <WordPopover anchor={pop.anchor} inline onClose={() => setPop(null)}><WordCard note={pop.note} cue={pop.cue} source={pop.source} dictionary={dictionary} onClose={() => setPop(null)} onNotice={setNotice} /></WordPopover>}
       <DialogFooter><DialogClose asChild><Button variant="outline" size="sm">关闭</Button></DialogClose></DialogFooter>
     </DialogContent></Dialog>

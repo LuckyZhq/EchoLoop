@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { api, legacyUrl } from "@/lib/api";
+import { api, routeUrl } from "@/lib/api";
 
 type Scope = "all" | "vocab" | "sentence" | "video" | "article";
 type SearchResult = { type: Exclude<Scope, "all">; title: string; subtitle?: string; status?: string; text?: string; zh?: string; context?: string; href: string };
@@ -20,7 +20,7 @@ function readHistory() {
 }
 
 function safeHref(path: string) {
-  return path.startsWith("/") && !path.startsWith("//") && !path.includes("\\") ? legacyUrl(path) : null;
+  return path.startsWith("/") && !path.startsWith("//") && !path.includes("\\") ? routeUrl(path) : null;
 }
 
 function Highlight({ text, query }: { text: string; query: string }) {

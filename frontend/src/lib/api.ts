@@ -40,5 +40,13 @@ export function routeUrl(path: string) {
     "/review": "#/review",
     "/knowledge": "#/knowledge",
   };
+  if (path === "/reading" || path.startsWith("/reading?")) return `#${path}`;
+  if (path.startsWith("/reading/")) {
+    const [base, hash] = path.split("#");
+    const [articlePath, query] = base.split("?");
+    const id = articlePath.slice("/reading/".length);
+    const sentence = hash?.match(/^s(\d+)$/)?.[1] ?? new URLSearchParams(query || "").get("sentence");
+    return `#/reader/${id}${sentence && /^\d+$/.test(sentence) ? `?s=${sentence}` : ""}`;
+  }
   return routes[path] ?? legacyUrl(path);
 }

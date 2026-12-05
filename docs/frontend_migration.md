@@ -30,7 +30,7 @@ React 19 + TypeScript + Vite + Tailwind CSS 4 + Looseleaf（真实上游组件�
 | 设置：数据、词典 | 下载画质、存储、备份、网络；固定朗文状态 | 下载画质、词典状态、存储压缩、备份与恢复、手机访问 | 现有 `/api/settings/dictionaries`、`/api/storage`、`/api/backup`、`/api/network` | Chrome/Playwright：模拟操作、确认与失败恢复 | `test_modern_data_settings.py`、后端备份与存储测试 | 部分完成 |
 | 资料库与生词本 | 精听、阅读、词书、生词、句子及错句 | 六个 React 路由，真实 API 驱动 | 现有资料库、词书、生词、句子与错句 API | 六路由浏览器流程、筛选、编辑保存、听写 | `test_modern_libraries.py` 等 | 已完成 |
 | 目标、复习与语音知识 | 目标测试、阶段、配额、SRS 复习、语流规则 | 目标、复习、语音知识三个 React 路由 | `/api/goals`、`/api/placement`、`/api/review`、`/api/connected-speech/*` | 目标全流程、复习队列与评分快捷键、语音知识规则/拆解/速查 | `test_modern_study.py`、后端 142 项 | 已完成 |
-| 阅读器、标注、词典 | 阅读、选区、标注及沙箱词典 | 词典与标注基础设施已迁移并接入句子页；尚无 React 阅读器 | `/api/lookup`、`/api/vocab`、`/api/known`、`/api/sentence/analyze` | 词卡、收藏、按需 MDX、多词典、失败重试、Dialog 内词卡、390px 窄屏 | `test_modern_dictionary.py` | 部分完成 |
+| 阅读器、标注、词典 | 阅读、分页、进度、选区、标注及沙箱词典 | React 阅读详情 `#/reader/<id>` 已接入，旧 `/reading/<id>` 保留回退；词典与标注同时服务句子页和阅读器 | `/api/reading/:id`、`/api/classics/*`、`/api/lookup`、`/api/vocab`、`/api/highlights`、`/api/sentence/analyze` | 加载/SSE、分页、书签恢复、深链、词卡、高亮、精讲、语流音变、快捷键、390px 窄屏 | `test_modern_reader.py`、`test_modern_dictionary.py` | 部分完成 |
 | 精听播放器 | 音视频、字幕及学习交互 | 尚无 React 播放器 | 沿用旧版 | 未验证 | 未验证 | 未开始 |
 | 默认入口与发行 | 旧版为默认入口 | 保留预览入口 | 生产资源由 Python 提供 | 未进行完整验收 | 未进行完整回归 | 未开始 |
 
@@ -73,6 +73,18 @@ React 19 + TypeScript + Vite + Tailwind CSS 4 + Looseleaf（真实上游组件�
 | 目录与页码：分区、隐藏、自定义标题/起始页、锚点推算、恢复自动识别 | 完整迁移“设为正文第 1 章”、分区统计、页码推算预览、校验与 resetAuto |
 | 元信息刷新/候选搜索/应用/删除 | 保留候选来源/语言/年份展示与应用 |
 | `?tab=&topic=&book=` 深链与列表滚动恢复 | hash 路由参数同步；sessionStorage 恢复标签/话题/滚动，书号深链自动打开 |
+
+### 阅读详情 · `frontend/src/features/reader/ArticleReaderPage.tsx`
+| 旧版行为 | React 实现 |
+| --- | --- |
+| 文章加载、空态、失败重试、外刊 SSE 刷新 | 可取消请求、命名 `update` SSE、终态停止重连；空态、404、抓取失败重试与手动粘贴原文入口 |
+| 正文/翻译、分页/滚动、图片、灯箱、字号重排 | 测量式分页保留当前句，图片随页保留；分页与滚动模式可切换 |
+| 阅读进度、书签恢复、`?s=` 与旧 `#sN` 跳转 | 服务端文章/书籍进度加 `reader:last:<id>` 本地书签；旧链接经 `routeUrl` 映射 |
+| 章节抽屉、上一章/下一章、已读状态 | 目录、当前章、相邻章与生成任务入口已迁移；实际生成任务未在浏览器中执行 |
+| 查词、词汇标注、单词收藏、已知词 | 复用 `MarkedText`、`WordCard`、`WordPopover`、`MdxPanel` 与 `useDictionary` |
+| 句子收藏、历史标注、选区高亮 | 句子星标、标注分段渲染、创建/持久化高亮；列表与删除入口已实现，但删除和编辑未纳入浏览器断言 |
+| 单句精讲、语流音变 | `LessonContent` 与 `ConnectedLine` 从句子页/知识页抽取复用；本地/API 解析与规则跳转保留 |
+| 工具栏、护眼配色、快捷键、移动端 | 字号、字体、双语、分页/滚动、页缘翻页、译文语言提示、朗读、摘要与快捷键已迁移；真实 TTS 与部分配色未实机验证 |
 
 ### 词书 · `frontend/src/features/wordbook/WordbookPage.tsx`
 | 旧版行为 | React 实现 |
@@ -152,6 +164,6 @@ React 19 + TypeScript + Vite + Tailwind CSS 4 + Looseleaf（真实上游组件�
 ### 验证与边界
 - 已通过：`npm run typecheck`、`npm run build`；`test_modern_dictionary.py` 2 项覆盖词卡、收藏/删除、按需 MDX、多词典、语言切换、失败重试、精讲内词卡、短语星标与 390px 窄屏；词典与句子相关回归 85 项通过。
 - `test_start_modern.py` 本轮未并行复跑：本机 `scripts/start_modern.py` 的 Vite 进程占用 5173，会造成 command-lock；此前独立运行 6 项通过。
-- `pytest tests -q --continue-on-collection-errors --ignore=tests/test_start_modern.py`：662 passed、1 skipped、1 个既有收集错误 `tests/test_cet6.py`（导入已删除的 `echoloop.graded`）；未通过跳过隐藏。
+- `pytest tests -q --continue-on-collection-errors --ignore=tests/test_start_modern.py`：666 passed、1 skipped、1 个既有收集错误 `tests/test_cet6.py`（导入已删除的 `echoloop.graded`）；未通过跳过隐藏。
 - 已覆盖浏览器：六业务路由真实 mock API、筛选、词书、章节、结构编辑保存/恢复、句子听写、错句遮盖/听写；目标测试/阶段/配额、复习 cloze/评分/快捷键、语音知识弧线/popover/速查高亮/历史恢复；句子页查词、词卡收藏、MDX 沙箱与精讲内词卡。
-- 未实机验证：真实视频导入、真实 EPUB、外部元数据/翻译模型、备份/LAN、完整阅读器与播放器（按范围留到后续）。
+- 未实机验证：真实视频导入、真实 EPUB、外部元数据/翻译模型、备份/LAN、阅读器真实 TTS/词典 iframe/生成任务/手动恢复提交/未缓存外刊抓取，以及精听播放器。
