@@ -1,0 +1,11 @@
+.output-targets { display: grid; gap: .45rem; padding-block: .75rem; border-block-start: 1px solid var(--ll-pencil-mark); overflow-wrap: anywhere; }
+.output-target-list:not([hidden]) { display: grid; gap: .45rem; }
+.output-actions { display: flex; flex-wrap: wrap; gap: .4rem .55rem; align-items: center; }
+.output-heading { justify-content: space-between; }
+.output-meta { color: var(--ll-ink-muted); font-size: .85rem; }
+.output-target { display: inline-flex; flex-wrap: wrap; gap: .36rem; align-items: center; min-width: 0; max-width: 100%; border: 1px solid var(--ll-pencil-mark); padding: .25rem .45rem; background: var(--ll-slip); }
+.output-target-sentences { display: grid; gap: .35rem; font-size: .9rem; }
+.output-outcome ul { padding-inline-start: 1.25rem; list-style: disc; margin-block: .35rem; }
+@media (pointer: coarse) {
+  .output-actions button, .output-target { min-height: 44px; }
+}

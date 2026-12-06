@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { post } from "@/lib/api";
 import { DeliveryStats, SpeakingFeedback } from "./SpeakingFeedback";
-import { OutputTargets, useOutputTargets } from "./OutputTargets";
+import { OutputTargets, useOutputTargets } from "@/features/output/OutputTargets";
 import { RecordButton, RecordingStatus, recordingActive } from "./RecordingControls";
 import { useAudioRecorder } from "./useAudioRecorder";
 import { useSpeakingAudio } from "./useSpeakingAudio";

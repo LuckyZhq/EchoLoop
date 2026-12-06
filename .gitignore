@@ -93,6 +93,9 @@ repomix-output-echolop.md
 !tests/test_modern_player.py
 !tests/test_modern_speaking.py
 !tests/test_cet6.py
+!tests/test_modern_writing.py
+!tests/test_output_loop.py
+!tests/test_speaking_writing.py
 
 
 frontend/node_modules/*

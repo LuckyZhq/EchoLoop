@@ -4,14 +4,14 @@
 .speaking-actions [aria-pressed="true"] { background: var(--ll-pad); color: var(--ll-ink); text-decoration: underline; text-underline-offset: .18em; }
 .speaking-tabs { padding-block: .45rem; border-block: 1px solid var(--ll-pencil-mark); }
 .speaking-between { justify-content: space-between; }
-.speaking-sheet, .speaking-result, .speaking-targets { padding-block: .75rem; border-block-start: 1px solid var(--ll-pencil-mark); overflow-wrap: anywhere; }
+.speaking-sheet, .speaking-result { padding-block: .75rem; border-block-start: 1px solid var(--ll-pencil-mark); overflow-wrap: anywhere; }
 .speaking-page :is(h2, h3, h4) { font-weight: 650; }
 .speaking-sheet audio { max-width: 100%; }
 .speaking-prompt { font: 600 clamp(1.2rem, 2.5vw, 1.65rem)/1.4 Georgia, serif; }
 .speaking-sample, .speaking-transcript { font: 1.08rem/1.6 Georgia, serif; overflow-wrap: anywhere; white-space: pre-line; }
 .speaking-meta, .speaking-translation { color: var(--ll-ink-muted); font-size: .85rem; }
 .speaking-error { color: var(--ll-red); }
-.speaking-checkbox, .speaking-target { display: inline-flex; flex-wrap: wrap; gap: .36rem; align-items: center; }
+.speaking-checkbox { display: inline-flex; flex-wrap: wrap; gap: .36rem; align-items: center; }
 .speaking-cue-card { display: grid; gap: .35rem; border-inline-start: 2px solid var(--ll-pencil-mark); padding-inline-start: .75rem; }
 .speaking-page :is(.speaking-cue-card, .speaking-result) ul { list-style: disc; padding-inline-start: 1.3rem; }
 .speaking-notes { display: grid; gap: .3rem; max-width: 50rem; font-size: .9rem; }
@@ -23,13 +23,9 @@
 .speaking-stats > div, .speaking-criteria > div { padding: .4rem .55rem; border-inline-start: 1px solid var(--ll-pencil-mark); }
 .speaking-stats dt { color: var(--ll-ink-muted); font-size: .78rem; }
 .speaking-stats dd { font-size: 1.15rem; font-weight: 650; font-variant-numeric: tabular-nums; }
-.speaking-targets { display: grid; gap: .45rem; }
-.speaking-target-list:not([hidden]) { display: grid; gap: .45rem; }
-.speaking-target { min-width: 0; max-width: 100%; border: 1px solid var(--ll-pencil-mark); padding: .25rem .45rem; background: var(--ll-slip); }
-.speaking-target-sentences { display: grid; gap: .35rem; font-size: .9rem; }
 .speaking-history button { display: grid; width: 100%; grid-template-columns: minmax(3rem, auto) minmax(0, 1fr); gap: .7rem; text-align: start; border-block-end: 1px solid var(--ll-pencil-mark); padding: .55rem .3rem; overflow-wrap: anywhere; }
 .speaking-history button[aria-pressed="true"] { background: var(--ll-pad); }
 .speaking-history button > span span, .speaking-history button small { display: block; }
 @media (pointer: coarse) {
-  .speaking-actions button, .speaking-target, .speaking-checkbox { min-height: 44px; }
+  .speaking-actions button, .speaking-checkbox { min-height: 44px; }
 }

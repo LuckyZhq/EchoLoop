@@ -1581,17 +1581,22 @@ def make_handler(app: App):
                     return self._json({"error": f"内容太短了，至少写 {min_submit} 个词再批改。"}, 400)
                 if len(essay) > writing.MAX_CHARS:
                     return self._json({"error": "作文太长了。"}, 400)
+                request_id = self.headers.get("X-EchoLoop-Writing-Request", "")
+                if request_id and not writing.REQUEST_ID.fullmatch(request_id):
+                    return self._json({"error": "无效的批改请求编号。"}, 400)
                 target_words = body.get("targetWords") if isinstance(body.get("targetWords"), list) else None
+                seconds = body.get("seconds")
                 try:
-                    result = writing.mark(kind, prompt, essay, settings, i18n.load()["native"], task.get("chart"),
-                                          target_words=target_words)
+                    entry = writing.mark_and_save(
+                        {"kind": kind, "taskId": task.get("id", ""), "prompt": prompt, "chart": task.get("chart"),
+                         "essay": essay, "words": writing.word_count(essay),
+                         "seconds": int(seconds) if isinstance(seconds, (int, float)) else None},
+                        settings, i18n.load()["native"], target_words, request_id,
+                    )
+                except writing.MarkConflict as error:
+                    return self._json({"error": str(error)}, 409)
                 except RuntimeError as error:
                     return self._json({"error": str(error)}, 502)
-                seconds = body.get("seconds")
-                entry = writing.save({"kind": kind, "taskId": task.get("id", ""), "prompt": prompt,
-                                      "chart": task.get("chart"), "essay": essay, "words": writing.word_count(essay),
-                                      "seconds": int(seconds) if isinstance(seconds, (int, float)) else None,
-                                      "result": result})
                 return self._json(entry)
             if p.startswith(LOCAL_ONLY) and not self._local_request():
                 return self._json({"error": "这个设置只能在电脑上修改。"}, 403)

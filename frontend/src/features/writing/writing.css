@@ -1,0 +1,65 @@
+.writing-page, .writing-editor, .writing-history, .writing-history-detail, .writing-feedback, .writing-task-list {
+  display: grid;
+  gap: .85rem;
+  min-width: 0;
+}
+.writing-page { overflow-wrap: anywhere; }
+.writing-page :is(h2, h3) { font-weight: 650; }
+.writing-actions { display: flex; flex-wrap: wrap; gap: .4rem .65rem; align-items: center; }
+.writing-tabs { padding-block: .45rem; border-block: 1px solid var(--ll-pencil-mark); }
+.writing-tabs [aria-pressed="true"], .writing-history-item[aria-pressed="true"] {
+  background: var(--ll-pad);
+  color: var(--ll-ink);
+}
+.writing-tabs [aria-pressed="true"] { text-decoration: underline; text-underline-offset: .2em; }
+.writing-task-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 0 1.3rem; }
+.writing-task-list > .empty-state { grid-column: 1 / -1; }
+.writing-task { display: grid; justify-items: start; align-content: start; gap: .4rem; text-align: start; padding: .75rem .3rem; border-block-end: 1px solid var(--ll-pencil-mark); }
+.writing-task:hover, .writing-history-item:hover { background: var(--ll-pad); }
+.writing-editor, .writing-history-detail { max-inline-size: 53rem; }
+.writing-prompt { font-size: clamp(1.04rem, 2.5vw, 1.2rem); }
+.writing-text, .writing-corrections li { white-space: pre-wrap; line-height: 1.6; }
+.writing-text { max-inline-size: 76ch; }
+.writing-meta { color: var(--ll-ink-muted); font-size: .875rem; }
+.writing-error { color: var(--ll-red); }
+.writing-timer, .writing-criteria dt, .writing-history-item > b { font-variant-numeric: tabular-nums; }
+.writing-editor textarea { inline-size: 100%; resize: vertical; background: var(--ll-slip); color: var(--ll-ink); border: 1px solid var(--ll-pencil-mark); font-size: 1rem; line-height: 1.55; padding: .6rem .7rem; }
+.writing-editor textarea.writing-essay { min-block-size: 16rem; }
+.writing-result-anchor, .writing-history-detail { scroll-margin-block-start: 1rem; }
+.writing-feedback, .writing-history-detail { border-block-start: 1px solid var(--ll-pencil-mark); padding-block-start: .9rem; }
+.writing-feedback h2 { font-size: 1.3rem; }
+.writing-feedback ul { padding-inline-start: 1.25rem; list-style: disc; }
+.writing-feedback :is(ul, ol, .writing-marked) { margin-block-start: .4rem; }
+.writing-criteria { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .65rem; }
+.writing-criteria > div { padding-inline-start: .55rem; border-inline-start: 1px solid var(--ll-pencil-mark); }
+.writing-marked { padding: .55rem .7rem; background: var(--ll-slip); }
+.writing-marked mark { background: var(--ll-hi); color: var(--ll-ink); }
+.writing-marked sup { margin-inline-start: .1em; }
+.writing-corrections { display: grid; gap: .45rem; }
+.writing-corrections:is(ol) { padding-inline-start: 1.4rem; list-style: decimal; }
+.writing-corrections s { margin-inline-end: .5rem; }
+.writing-rewrite summary, .writing-chart summary { cursor: pointer; font-weight: 650; }
+.writing-rewrite p { margin-block-start: .45rem; }
+.writing-history-list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .55rem; border-block-end: 1px solid var(--ll-pencil-mark); }
+.writing-history-item { display: grid; grid-template-columns: minmax(3.6rem, auto) minmax(0, 1fr); text-align: start; gap: .5rem; padding: .65rem .3rem; }
+.writing-history-copy { display: grid; gap: .2rem; }
+.writing-chart { display: grid; gap: .4rem; min-width: 0; padding: .6rem; border: 1px solid var(--ll-pencil-mark); }
+.writing-chart figcaption { font-weight: 650; }
+.writing-chart-legend { display: flex; flex-wrap: wrap; gap: .25rem .7rem; font-size: .85rem; }
+.writing-chart-legend li { display: inline-flex; align-items: center; gap: .3rem; }
+.writing-chart-legend i { inline-size: .7rem; block-size: .7rem; }
+.writing-chart-scroll, .writing-plot-scroll { min-width: 0; overflow-x: auto; }
+.writing-plot { display: block; inline-size: 100%; min-inline-size: 17rem; }
+.writing-plot text { fill: var(--ll-ink); font: 12px system-ui, sans-serif; }
+.writing-chart-grid { stroke: var(--ll-pencil-mark); }
+.writing-chart-axis { stroke: var(--ll-ink-muted); }
+.writing-chart table { inline-size: 100%; border-collapse: collapse; font-size: .9rem; font-variant-numeric: tabular-nums; }
+.writing-chart :is(th, td) { padding: .32rem .45rem; border-block-end: 1px solid var(--ll-pencil-mark); text-align: end; }
+.writing-chart th:first-child { text-align: start; }
+.writing-chart td { white-space: nowrap; }
+@media (max-width: 600px) {
+  .writing-plot text { font-size: 19px; }
+}
+@media (pointer: coarse) {
+  .writing-actions :is(button, a), .writing-history-list button { min-block-size: 44px; }
+}

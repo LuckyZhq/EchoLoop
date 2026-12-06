@@ -1,3 +1,5 @@
+import type { TargetOutcomeData } from "@/features/output/types";
+
 export type SpeakingTab = "shadow" | "test" | "history";
 export type Source = "video" | "passage";
 export type Exam = "cet6" | "ielts";
@@ -44,7 +46,7 @@ export type Question = { exam: Exam } & (
   { part: 1 | 3; topic: string; list: string[]; index: number }
 );
 
-export interface Feedback {
+export interface Feedback extends TargetOutcomeData {
   scale?: "cet15" | "ielts9";
   overall?: number | null;
   grade?: string | null;
@@ -54,8 +56,6 @@ export interface Feedback {
   corrections?: { original: string; better: string; why: string }[];
   vocabulary?: { instead: string; try: string; why: string }[];
   sample?: string;
-  usedTargetWords?: { word: string; matched: string }[];
-  missedTargetWords?: string[];
 }
 
 export interface TestEntry {
@@ -81,8 +81,4 @@ export interface SpeakingInfo extends Overview {
   recognizer: "local" | "cloud";
   track: string;
   questions: QuestionBank;
-}
-export interface Targets {
-  words: { en: string; zh?: string }[];
-  sentences: { text: string; zh?: string }[];
 }

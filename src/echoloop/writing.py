@@ -21,10 +21,12 @@ from .speaking import _band, _pairs, _strings
 
 TASKS_PATH = Path(__file__).with_name("writing_tasks.json")
 WRITING_DIR = LIBRARY_DIR / "writing"
-SAFE_ID = re.compile(r"^[0-9a-f]{12}$")
+SAFE_ID = re.compile(r"(?:[0-9a-f]{12}|[0-9a-f]{32})")
+REQUEST_ID = re.compile(r"[0-9a-f]{32}")
 MIN_WORDS = {"cet6_essay": 150, "cet6_trans": 80, "task1": 150, "letter": 150, "task2": 250}
 MAX_CHARS = 12_000
 _lock = threading.Lock()
+_pending_marks: set[str] = set()
 
 CRITERIA = {
     "cet6_essay": ["内容与切题度", "篇章结构与连贯", "词汇丰富度", "语法与拼写"],
@@ -194,7 +196,7 @@ def save(entry: dict) -> dict:
 
 
 def load(eid: str) -> dict | None:
-    if not SAFE_ID.match(eid or ""):
+    if not SAFE_ID.fullmatch(eid or ""):
         return None
     try:
         return json.loads((WRITING_DIR / f"{eid}.json").read_text(encoding="utf-8"))
@@ -203,13 +205,40 @@ def load(eid: str) -> dict | None:
 
 
 def delete(eid: str) -> bool:
-    if not SAFE_ID.match(eid or ""):
+    if not SAFE_ID.fullmatch(eid or ""):
         return False
     path = WRITING_DIR / f"{eid}.json"
     if not path.is_file():
         return False
     path.unlink()
     return True
+
+
+class MarkConflict(RuntimeError):
+    pass
+
+
+def mark_and_save(entry: dict, settings, lang: str, target_words: list[str] | None,
+                  request_id: str = "") -> dict:
+    """Associate a retried submission with the same persisted result."""
+    if request_id:
+        with _lock:
+            saved = load(request_id)
+            if saved:
+                if any(saved.get(key) != value for key, value in entry.items()):
+                    raise MarkConflict("批改请求与已有记录不一致。")
+                return saved
+            if request_id in _pending_marks:
+                raise MarkConflict("这次批改仍在进行，请稍后重试或查看「我的练习」。")
+            _pending_marks.add(request_id)
+        entry = {**entry, "id": request_id}
+    try:
+        result = mark(entry["kind"], entry["prompt"], entry["essay"], settings, lang, entry["chart"], target_words)
+        return save({**entry, "result": result})
+    finally:
+        if request_id:
+            with _lock:
+                _pending_marks.discard(request_id)
 
 
 def history(n: int = 100) -> list[dict]:

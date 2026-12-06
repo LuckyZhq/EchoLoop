@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { post } from "@/lib/api";
+import { TargetOutcome } from "@/features/output/TargetOutcome";
 import { fmtTime } from "@/lib/legacy";
 import type { Delivery, Feedback, TestEntry } from "./types";
 
@@ -24,70 +23,13 @@ export function DeliveryStats({ data }: { data: Delivery }) {
   </>;
 }
 
-const rewarded = new Set<string>();
-const pending = new Map<string, Promise<number>>();
-const prefix = "speakingReward:";
-function hasReward(key: string) {
-  if (rewarded.has(key)) return true;
-  try { return localStorage.getItem(key) === "1"; } catch { return false; }
-}
-function requestReward(key: string, words: string[]) {
-  const running = pending.get(key);
-  if (running) return running;
-  const send = async () => {
-    if (hasReward(key)) return 0;
-    const result = await post<{ rewarded?: string[] }>("/api/output/reward", { words });
-    rewarded.add(key);
-    try { localStorage.setItem(key, "1"); } catch { /* keep this session's completion */ }
-    return result.rewarded?.length ?? 0;
-  };
-  const operation = (navigator.locks ? navigator.locks.request(key, send) : send()).finally(() => pending.delete(key));
-  pending.set(key, operation);
-  return operation;
-}
-
-function Reward({ entry, words }: { entry: TestEntry; words: string[] }) {
-  const key = prefix + (entry.id || entry.rec || `${entry.at}:${entry.part}:${entry.question}`);
-  const [done, setDone] = useState(() => hasReward(key));
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
-  useEffect(() => {
-    const sync = () => setDone(hasReward(key));
-    window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
-  }, [key]);
-  async function reward() {
-    if (busy || hasReward(key)) { setDone(hasReward(key)); return; }
-    setBusy(true);
-    setStatus("");
-    try {
-      const count = await requestReward(key, words);
-      setDone(true);
-      setStatus(`已为 ${count} 个词记入复习。`);
-    } catch (reason) { setStatus((reason as Error).message); }
-    finally { setBusy(false); }
-  }
-  return <div className="speaking-actions">
-    <Button variant="outline" size="sm" disabled={done || busy} onClick={() => void reward()}>
-      {done ? "已记入复习" : busy ? "正在记录…" : "为已用出的词记一次复习"}
-    </Button>
-    {status && <span role="status">{status}</span>}
-  </div>;
-}
-
 export function SpeakingFeedback({ entry, onSample }: { entry: TestEntry; onSample: (text: string) => void }) {
   const result = entry.result;
   if (!result) return null;
-  const used = result.usedTargetWords || [];
-  const missed = result.missedTargetWords || [];
+  const rewardKey = `speakingReward:${entry.id || entry.rec || `${entry.at}:${entry.part}:${entry.question}`}`;
   const scale = result.scale ?? (entry.mode === "cet6" ? "cet15" : "ielts9");
   return <section className="speaking-result" aria-label="AI 评分与反馈">
-    {(used.length > 0 || missed.length > 0) && <section className="speaking-target-outcome">
-      <h3>目标词产出 · 命中 {used.length} / {used.length + missed.length}</h3>
-      <ul>{used.map(item => <li key={item.word}>已使用 <b>{item.word}</b>（{item.matched}）</li>)}
-        {missed.map(word => <li key={word}>未使用 <b>{word}</b></li>)}</ul>
-      {used.length > 0 && <Reward entry={entry} words={used.map(item => item.word)} />}
-    </section>}
+    <TargetOutcome result={result} rewardKey={rewardKey} />
     <h3>估计总评 <strong>{band(result.overall, scale, result.grade)}</strong></h3>
     <dl className="speaking-criteria">{result.criteria?.map((item, index) => <div key={index}>
       <dt>{item.name} <strong>{band(item.band, scale)}</strong></dt><dd>{item.comment}</dd>

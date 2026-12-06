@@ -23,19 +23,20 @@ const KnowledgePage = lazy(() => import("@/features/knowledge/KnowledgePage").th
 const ArticleReaderPage = lazy(() => import("@/features/reader/ArticleReaderPage").then(module => ({ default: module.ArticleReaderPage })));
 const PlayerPage = lazy(() => import("@/features/player/PlayerPage").then(module => ({ default: module.PlayerPage })));
 const SpeakingPage = lazy(() => import("@/features/speaking/SpeakingPage").then(module => ({ default: module.SpeakingPage })));
+const WritingPage = lazy(() => import("@/features/writing/WritingPage").then(module => ({ default: module.WritingPage })));
 const DataSettings = lazy(() => import("@/features/settings/DataSettings").then(module => ({ default: module.DataSettings })));
 const SpeechSettings = lazy(() => import("@/features/settings/SpeechSettings").then(module => ({ default: module.SpeechSettings })));
 const TranslationSettings = lazy(() => import("@/features/settings/TranslationSettings").then(module => ({ default: module.TranslationSettings })));
 
 type Group = "appearance" | "playback" | "study" | "services" | "data";
-type Page = "home" | "listening" | "reading" | "reader" | "player" | "wordbook" | "vocab" | "sentences" | "mistakes" | "goals" | "review" | "knowledge" | "speaking" | "settings";
+type Page = "home" | "listening" | "reading" | "reader" | "player" | "wordbook" | "vocab" | "sentences" | "mistakes" | "goals" | "review" | "knowledge" | "speaking" | "writing" | "settings";
 interface Route { page: Page; group: Group; articleId?: string; anchor?: number; videoId?: string; time?: number; dictate?: string }
 const groups: [Group, string][] = [["appearance", "外观与阅读"], ["playback", "播放"], ["study", "学习"], ["services", "模型与服务"], ["data", "数据与词典"]];
-const pages: Page[] = ["home", "listening", "reading", "wordbook", "vocab", "sentences", "mistakes", "goals", "review", "knowledge", "speaking", "settings"];
+const pages: Page[] = ["home", "listening", "reading", "wordbook", "vocab", "sentences", "mistakes", "goals", "review", "knowledge", "speaking", "writing", "settings"];
 const navGroups: { title?: string; links: [string, string][] }[] = [
   { links: [["首页", "#/home"], ["视频精听", "#/listening"], ["文章精读", "#/reading"], ["今日复习", "#/review"]] },
   { title: "词汇", links: [["词书", "#/wordbook"], ["生词本", "#/vocab"], ["收藏句子", "#/sentences"], ["错句本", "#/mistakes"]] },
-  { title: "训练", links: [["语音知识", "#/knowledge"], ["口语练习", "#/speaking"], ["写作与翻译", legacyUrl("/writing")], ["我的目标", "#/goals"]] },
+  { title: "训练", links: [["语音知识", "#/knowledge"], ["口语练习", "#/speaking"], ["写作与翻译", "#/writing"], ["我的目标", "#/goals"]] },
 ];
 
 function readRoute(): Route {
@@ -73,6 +74,7 @@ function PageContent({ page, articleId, anchor, videoId, time, dictate }: Route)
   if (page === "goals") return <GoalsPage />;
   if (page === "review") return <ReviewPage />;
   if (page === "speaking") return <SpeakingPage />;
+  if (page === "writing") return <WritingPage />;
   return <KnowledgePage />;
 }
 

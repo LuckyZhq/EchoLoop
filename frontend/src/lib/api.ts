@@ -44,6 +44,7 @@ export function routeUrl(path: string) {
     "/review": "#/review",
     "/knowledge": "#/knowledge",
     "/speaking": "#/speaking",
+    "/writing": "#/writing",
   };
   if (path === "/reading" || path.startsWith("/reading?")) return `#${path}`;
   if (path.startsWith("/reading/")) {
