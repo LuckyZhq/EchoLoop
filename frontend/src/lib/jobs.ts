@@ -60,16 +60,20 @@ export function subscribeJob(jobId: string, options: {
     }
   };
   const fallback = () => {
+    if (!active) return;
     source?.close();
     source = null;
+    window.clearTimeout(timer);
     timer = window.setTimeout(poll, 250);
   };
 
   try {
-    source = new EventSource(url);
-    source.onmessage = event => {
+    source = new EventSource(`${url}/stream`);
+    const receive = (event: MessageEvent) => {
       try { update(JSON.parse(event.data) as JobState); } catch { /* keep stream alive */ }
     };
+    source.onmessage = receive;
+    source.addEventListener?.("update", receive);
     source.onerror = () => { if (source?.readyState === 2 || ++failures >= 2) fallback(); };
   } catch {
     fallback();

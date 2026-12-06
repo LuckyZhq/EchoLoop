@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { api } from "@/lib/api";
 
@@ -159,11 +159,12 @@ function PhenomenonPopover({ state, payload, onClose, onRule }: {
   );
 }
 
-export function ConnectedLine({ data, payload, onRule, highlightRuleId }: {
+export function ConnectedLine({ data, payload, onRule, highlightRuleId, wordProps }: {
   data: CSData;
   payload: Payload;
   onRule: (rule: Rule) => void;
   highlightRuleId?: string | null;
+  wordProps?: (token: CSToken) => HTMLAttributes<HTMLSpanElement> & { "data-k"?: number };
 }) {
   const line = useRef<HTMLDivElement>(null);
   const [popover, setPopover] = useState<{ token: CSToken; anchor: HTMLElement; notes: Record<string, PedagogyNote> } | null>(null);
@@ -274,6 +275,7 @@ export function ConnectedLine({ data, payload, onRule, highlightRuleId }: {
   };
 
   const renderToken = (token: CSToken, text: string) => {
+    const word = wordProps?.(token);
     const interactive = tokenIsInteractive(token);
     let surfaceOffset = 0;
     const surface = token.surface || "";
@@ -290,7 +292,7 @@ export function ConnectedLine({ data, payload, onRule, highlightRuleId }: {
     const ipaClass = `cs-ipa${interactive ? " cs-interactive" : ""}`;
     const ipaContent = phones.length ? phones : `/${token.ipa}/`;
     return <span className={`cs-token${tokenIsHighlighted(token) ? " is-highlighted" : ""}`} key={`${token.idx}-${token.char_start}`} data-cs-token={token.idx}>
-      <span className="cs-word">{renderWord(token, text)}</span>
+      <span {...word} className={word?.className ? `cs-word ${word.className}` : "cs-word"}>{renderWord(token, text)}</span>
       {interactive
         ? <button type="button" className={ipaClass} aria-haspopup="dialog" aria-expanded={popover?.token === token}
             onClick={event => void openPopover(event, token)}>{ipaContent}</button>

@@ -123,7 +123,7 @@ MODERN_DRIVER = SETTINGS_DRIVER.split("  for (const state", 1)[0] + r"""
   await wait("document.querySelector('[data-metric=待复习]')?.textContent === '7 个'");
   await check("document.querySelector('[data-metric=今日学习]').textContent === '20 分钟'", "study minutes");
   await check("document.querySelector('[data-metric=估算词汇量]').textContent === '3000 词'", "vocabulary");
-  await check("!!document.querySelector('a[href=\"/player/demo?t=8\"]')", "resume video");
+  await check("!!document.querySelector('a[href=\"#/player/demo?t=8\"]')", "resume video");
   await check("!!document.querySelector('a[href=\"#/reader/demo\"]')", "resume book");
   await check("document.querySelector('[data-testid=modern-home]').lang === 'zh-CN' && document.querySelector('[data-testid=modern-home]').dir !== 'rtl'", "UI must stay Simplified Chinese");
   await wait("document.querySelector('.task-row')?.textContent.includes('精听视频')");

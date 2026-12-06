@@ -10,27 +10,44 @@ function mdxKey(primary: string, lemma: string) {
   return `${primary.toLowerCase()}\0${lemma.toLowerCase()}`;
 }
 
-export function useDictionary() {
+export function useDictionary({ live = false } = {}) {
   const [vocab, setVocab] = useState<VocabItem[]>([]);
   const [profile, setProfile] = useState<Profile>({});
   const [saving, setSaving] = useState<string[]>([]);
   const savingRef = useRef(new Set<string>());
+  const loadRevision = useRef(0);
 
   const load = useCallback(async () => {
+    const revision = ++loadRevision.current;
     const [items, nextProfile] = await Promise.all([
       api<VocabItem[]>("/api/vocab"),
-      api<Profile>("/api/profile").catch(() => ({})),
+      api<Profile>("/api/profile").catch(() => null),
     ]);
+    if (revision !== loadRevision.current) return;
     setVocab(items);
-    setProfile(nextProfile);
+    if (nextProfile) setProfile(nextProfile);
   }, []);
 
   useEffect(() => {
-    void load();
-    const refresh = () => void load();
+    const refresh = () => { void load().catch(() => {}); };
+    refresh();
+    const storage = (event: StorageEvent) => {
+      if (event.key === "profileCache" || event.key === "echoloop:study-change") refresh();
+    };
     window.addEventListener("profilechange", refresh);
-    return () => window.removeEventListener("profilechange", refresh);
-  }, [load]);
+    if (live) {
+      window.addEventListener("focus", refresh);
+      window.addEventListener("pageshow", refresh);
+      window.addEventListener("storage", storage);
+    }
+    return () => {
+      loadRevision.current++;
+      window.removeEventListener("profilechange", refresh);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", refresh);
+      window.removeEventListener("storage", storage);
+    };
+  }, [load, live]);
 
   // Only words in 单词复习 count as saved; a word merely marked 认识 is not.
   const learning = useMemo(
@@ -90,6 +107,7 @@ export function useDictionary() {
     try {
       if (saved.has(lower)) {
         await api(`/api/vocab/${encodeURIComponent(lower)}`, { method: "DELETE" });
+        loadRevision.current++;
         setVocab(values => values.filter(item => item.en.toLowerCase() !== lower));
         return false;
       }
@@ -104,6 +122,7 @@ export function useDictionary() {
           ...source,
         }),
       });
+      loadRevision.current++;
       setVocab(values => {
         const previous = values.find(item => item.en.toLowerCase() === lower);
         return [{ ...note, key, status: "learning", srs: previous?.srs ?? null } as VocabItem, ...values.filter(item => item.en.toLowerCase() !== lower)];
@@ -120,6 +139,7 @@ export function useDictionary() {
       method: "POST",
       body: JSON.stringify({ en: word, known: true }),
     });
+    loadRevision.current++;
     setProfile(next);
     await load();
   }, [load]);

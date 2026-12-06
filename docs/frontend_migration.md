@@ -18,7 +18,7 @@ React 19 + TypeScript + Vite + Tailwind CSS 4 + Looseleaf（真实上游组件�
 
 ## 迁移进度
 
-2026-12-04 根据当前源码审计；「部分完成」不代表已具备旧版全部功能。
+2026-12-06 更新。标为「部分完成」的模块仍有待验收功能。
 
 | 模块 | 原有实现 | React 实现 | API 对接 | 浏览器验证 | 回归验证 | 迁移状态 |
 |---|---|---|---|---|---|---|
@@ -31,10 +31,11 @@ React 19 + TypeScript + Vite + Tailwind CSS 4 + Looseleaf（真实上游组件�
 | 资料库与生词本 | 精听、阅读、词书、生词、句子及错句 | 六个 React 路由，真实 API 驱动 | 现有资料库、词书、生词、句子与错句 API | 六路由浏览器流程、筛选、编辑保存、听写 | `test_modern_libraries.py` 等 | 已完成 |
 | 目标、复习与语音知识 | 目标测试、阶段、配额、SRS 复习、语流规则 | 目标、复习、语音知识三个 React 路由 | `/api/goals`、`/api/placement`、`/api/review`、`/api/connected-speech/*` | 目标全流程、复习队列与评分快捷键、语音知识规则/拆解/速查 | `test_modern_study.py`、后端 142 项 | 已完成 |
 | 阅读器、标注、词典 | 阅读、分页、进度、选区、标注及沙箱词典 | React 阅读详情 `#/reader/<id>` 已接入，旧 `/reading/<id>` 保留回退；词典与标注同时服务句子页和阅读器 | `/api/reading/:id`、`/api/classics/*`、`/api/lookup`、`/api/vocab`、`/api/highlights`、`/api/sentence/analyze` | 加载/SSE、分页、书签恢复、深链、词卡、高亮、精讲、语流音变、快捷键、390px 窄屏 | `test_modern_reader.py`、`test_modern_dictionary.py` | 部分完成 |
-| 精听播放器 | 音视频、字幕及学习交互 | 尚无 React 播放器 | 沿用旧版 | 未验证 | 未验证 | 未开始 |
+| 精听播放器 | 音视频、字幕及学习交互 | `#/player/<id>`，精听学习入口接通，旧版可回退 | 原视频、媒体、字幕、听写、精讲、重译、词典与学习记录接口 | Chromium 本地 MP4/M4A、练习与恢复、390px、千条字幕 | `test_modern_player.py`；细项见 [功能矩阵](migration/listening-player.md) | 已迁移，真实资料及外部模型待验 |
+| 口语练习 | 跟读、CET-SET6/IELTS、挑战词句和历史 | `#/speaking`，新版导航和首页接通，有旧版回退 | 原口语、ASR、评分、录音和 SRS 接口 | Chromium 原生录音、资源清理、模考计时、奖励与历史 | `test_modern_speaking.py`，见[功能矩阵](migration/speaking.md) | 已迁移，真实设备及模型待验 |
 | 默认入口与发行 | 旧版为默认入口 | 保留预览入口 | 生产资源由 Python 提供 | 未进行完整验收 | 未进行完整回归 | 未开始 |
 
-按设置、公共布局与首页、资料库与生词本、目标复习与语音知识、阅读器与词典、精听播放器、最终验收的顺序推进；全部功能及验证完成前不切换默认入口。
+设置、公共布局、资料库、学习工具、阅读详情、精听播放器和口语练习已接入新版入口。写作与翻译仍使用旧版，默认入口仍为旧版。
 
 ## 开发和验证
 - Windows 双击 `EchoLoop-modern.bat`；按 Enter 或 Ctrl+C 结束脚本自己启动的进程。已有兼容的前后端会继续运行。
@@ -166,7 +167,7 @@ React 19 + TypeScript + Vite + Tailwind CSS 4 + Looseleaf（真实上游组件�
 - `test_start_modern.py` 本轮未并行复跑：本机 `scripts/start_modern.py` 的 Vite 进程占用 5173，会造成 command-lock；此前独立运行 6 项通过。
 - `pytest tests -q --continue-on-collection-errors --ignore=tests/test_start_modern.py`：666 passed、1 skipped、1 个既有收集错误 `tests/test_cet6.py`（导入已删除的 `echoloop.graded`）；未通过跳过隐藏。
 - 已覆盖浏览器：六业务路由真实 mock API、筛选、词书、章节、结构编辑保存/恢复、句子听写、错句遮盖/听写；目标测试/阶段/配额、复习 cloze/评分/快捷键、语音知识弧线/popover/速查高亮/历史恢复；句子页查词、词卡收藏、MDX 沙箱与精讲内词卡。
-- 未实机验证：真实视频导入、真实 EPUB、外部元数据/翻译模型、备份/LAN、阅读器真实 TTS/词典 iframe/生成任务/手动恢复提交/未缓存外刊抓取，以及精听播放器。
+- 未实机验证：真实视频导入、真实 EPUB、外部元数据/翻译模型、备份/LAN、阅读器真实 TTS/词典 iframe/生成任务/手动恢复提交/未缓存外刊抓取，以及精听播放器的个人资料、真实朗文词库和外部服务。
 ### 阅读器收口回归 · 2026-12-05
 - 已通过：`npm run typecheck`、`npm run build`；`test_modern_reader.py` + `test_modern_reader_regressions.py` 7 passed；全部 modern 前端测试 26 passed；阅读后端 7 个相关文件 62 passed。
 - 新增测试覆盖学习时长（SPA 卸载/隐藏/空闲上限）、滚动深链与书签、分页/滚动位置保持、服务端进度优先与卸载尾量、语音单次回退与停止释放、重译 SSE/POST 清理。

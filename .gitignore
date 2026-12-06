@@ -90,6 +90,9 @@ repomix-output-echolop.md
 !tests/test_modern_study.py
 !tests/test_modern_reader.py
 !tests/test_modern_reader_regressions.py
+!tests/test_modern_player.py
+!tests/test_modern_speaking.py
+!tests/test_cet6.py
 
 
 frontend/node_modules/*

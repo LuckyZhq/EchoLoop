@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm";
 import { Badge, EmptyState, Notice, PageHeader, Progress } from "@/components/ui/page";
-import { api, legacyUrl } from "@/lib/api";
+import { api, legacyUrl, routeUrl } from "@/lib/api";
 import { subscribeJob, type JobState } from "@/lib/jobs";
 import { fmtTime } from "@/lib/legacy";
 import { choices, readPref, writePref } from "@/lib/preferences";
@@ -49,6 +49,7 @@ export function ListeningLibrary() {
   const [confirmDelete, setConfirmDelete] = useState<Video | null>(null);
   const [confirmRetranslate, setConfirmRetranslate] = useState<Video | null>(null);
   const stopJob = useRef<(() => void) | null>(null);
+  const openTimer = useRef(0);
 
   const loadVideos = () => {
     setLoading(true);
@@ -66,11 +67,17 @@ export function ListeningLibrary() {
     const onPageShow = () => syncQuality();
     window.addEventListener("storage", syncQuality);
     window.addEventListener("pageshow", onPageShow);
-    return () => { stopJob.current?.(); window.removeEventListener("storage", syncQuality); window.removeEventListener("pageshow", onPageShow); };
+    return () => {
+      stopJob.current?.();
+      window.clearTimeout(openTimer.current);
+      window.removeEventListener("storage", syncQuality);
+      window.removeEventListener("pageshow", onPageShow);
+    };
   }, []);
 
   const trackJob = (initial: JobState, stay = false) => {
     stopJob.current?.();
+    window.clearTimeout(openTimer.current);
     setJob(initial);
     stopJob.current = subscribeJob(initial.id, {
       onUpdate: setJob,
@@ -80,7 +87,7 @@ export function ListeningLibrary() {
         loadVideos();
         setNotice(stay ? "已重新翻译。" : "处理完成。");
         if (!stay && value.videoId && !value.translationFallbackReason) {
-          window.setTimeout(() => { location.href = legacyUrl(`/player/${encodeURIComponent(String(value.videoId))}`); }, 700);
+          openTimer.current = window.setTimeout(() => { location.href = routeUrl(`/player/${encodeURIComponent(String(value.videoId))}`); }, 700);
         }
       },
       onError: reason => { setBusy(false); setError(reason.message); },
@@ -183,7 +190,7 @@ export function ListeningLibrary() {
         {job.translationFallbackReason && job.stage === "done" && <Notice kind="warn">{fallbackEmpty
           ? `API 与本地翻译均未成功（${String(job.translationFallbackReason)}），已导入视频与英文字幕，可点击「重新翻译」补充中文。`
           : `API 翻译未成功（${String(job.translationFallbackReason)}），已自动改用本地翻译完成导入。`}<a className="text-link" href={legacyUrl("/settings/services#translation")}>翻译设置</a></Notice>}
-        {job.videoId && job.stage === "done" && <Button asChild size="sm" variant="outline"><a href={legacyUrl(`/player/${encodeURIComponent(String(job.videoId))}`)}>打开视频</a></Button>}
+        {job.videoId && job.stage === "done" && <Button asChild size="sm" variant="outline"><a href={routeUrl(`/player/${encodeURIComponent(String(job.videoId))}`)}>打开视频</a></Button>}
         <details open={job.stage === "error"}><summary>处理日志</summary><pre>{Array.isArray(job.log) ? job.log.join("\n") : ""}</pre></details>
       </div>}
     </section>
@@ -192,12 +199,12 @@ export function ListeningLibrary() {
       {loading ? <p role="status" className="text-sm text-muted-foreground">正在读取资料库…</p> : shown.length ? <div className="library-grid">{shown.map(video => {
         const [label, tone] = statusLabel[video.translationStatus || ""] || [video.translationStatus || "未知状态", "neutral"];
         return <article className="library-card" key={video.id}>
-          <a className="library-cover" href={legacyUrl(`/player/${encodeURIComponent(video.id)}`)}>
+          <a className="library-cover" href={routeUrl(`/player/${encodeURIComponent(video.id)}`)}>
             {video.thumbnail ? <img src={video.thumbnail} alt="" loading="lazy" /> : <span className="cover-placeholder">视频</span>}
             <span className="cover-time">{fmtTime(video.duration ?? 0)}</span>
           </a>
           <div className="library-body">
-            <a className="library-title" href={legacyUrl(`/player/${encodeURIComponent(video.id)}`)}>{video.title}<Badge tone={tone}>{label}</Badge></a>
+            <a className="library-title" href={routeUrl(`/player/${encodeURIComponent(video.id)}`)}>{video.title}<Badge tone={tone}>{label}</Badge></a>
             {video.uploader && <p className="text-xs text-muted-foreground">{video.uploader}</p>}
             {video.preview && <p className="preview-note" title="这个视频要登录会员才能看全，没登录时平台只给试看片段">仅试看片段 · 完整 {fmtTime(video.preview.full ?? 0)}</p>}
             <p className="text-xs text-muted-foreground">{video.cueCount} 句字幕 · {video.phraseCount} 个重点短语{video.bytes ? ` · ${video.bytes > 1e9 ? (video.bytes / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(video.bytes / 1e6)) + " MB"}` : ""}</p>

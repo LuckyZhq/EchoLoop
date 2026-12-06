@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Notice, PageHeader } from "@/components/ui/page";
-import { api, legacyUrl, post, routeUrl } from "@/lib/api";
+import { api, post, routeUrl } from "@/lib/api";
 import { formatMeaningHtml, speak } from "@/lib/legacy";
 
 interface ReviewClip { src: string; start: number; end: number }
@@ -289,7 +289,7 @@ export function ReviewPage() {
     {state && !card && <section className="review-done"><div className="review-done-box"><h2>{finished ? `今天复习了 ${finished} 次，完成了` : "现在没有要复习的词"}</h2><p>{state.nextDue ? `下一个词 ${new Date(Math.max(state.nextDue * 1000, Date.now())).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })} 到期。` : ""}{state.newLeft - state.new > 0 ? ` 还有 ${state.newLeft - state.new} 个新词明天继续。` : ""}</p><div className="review-done-links"><Button asChild variant="outline"><a href={routeUrl("/wordbook")}>词书</a></Button><Button asChild variant="outline"><a href={routeUrl("/vocab")}>我的生词</a></Button><Button asChild><a href={routeUrl("/listening")}>去视频精听</a></Button></div></div></section>}
 
     {card && <section className="review-card" aria-live="polite">
-      <div className="review-top"><span className={"status-badge " + (card.isNew ? "info" : "muted")}>{firstMeet ? "词书新词" : card.isNew ? "新词" : "复习"}</span><span className="review-source">{card.videoId ? (card.videoGone ? <span className="muted">来自视频（已删除）</span> : <a href={legacyUrl(`/player/${encodeURIComponent(card.videoId)}?t=${card.time || 0}`)}>▶ 来自视频</a>) : card.articleId ? <a href={routeUrl(`/reading/${encodeURIComponent(card.articleId)}${card.sentenceIndex != null ? `?sentence=${card.sentenceIndex}` : ""}`)}>¶ 来自文章{card.articleTitle ? `：${card.articleTitle}` : ""}</a> : card.book && state?.book ? <a href={routeUrl("/wordbook")}>▦ {state.book.bookTitle}</a> : null}</span><span className="review-progress">{finished + 1} / {total}</span></div>
+      <div className="review-top"><span className={"status-badge " + (card.isNew ? "info" : "muted")}>{firstMeet ? "词书新词" : card.isNew ? "新词" : "复习"}</span><span className="review-source">{card.videoId ? (card.videoGone ? <span className="muted">来自视频（已删除）</span> : <a href={routeUrl(`/player/${encodeURIComponent(card.videoId)}?t=${card.time || 0}`)}>▶ 来自视频</a>) : card.articleId ? <a href={routeUrl(`/reading/${encodeURIComponent(card.articleId)}${card.sentenceIndex != null ? `?sentence=${card.sentenceIndex}` : ""}`)}>¶ 来自文章{card.articleTitle ? `：${card.articleTitle}` : ""}</a> : card.book && state?.book ? <a href={routeUrl("/wordbook")}>▦ {state.book.bookTitle}</a> : null}</span><span className="review-progress">{finished + 1} / {total}</span></div>
 
       <p className="review-prompt">{firstMeet ? "认识这个词吗？" : cloze ? `空白处是哪个${card.type === "phrase" ? "短语" : "词"}？` : "这个意思用英文怎么说？"}</p>
       <div className="review-sentence">

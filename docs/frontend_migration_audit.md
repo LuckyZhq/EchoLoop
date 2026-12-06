@@ -1,6 +1,8 @@
-# EchoLoop 现代前端阶段验收（2026-12-05 更新）
+# EchoLoop 现代前端阶段验收（2026-12-06 更新）
 
 ## 实际检查
+- 2026-12-06 口语练习已接入跟读、双考试模考、挑战词句和历史。Chromium 虚拟麦克风 3 类场景和相关回归 40 项通过。全量收集 691 项，收集阶段无错误。真实后端处理录音、历史、考试分档、形态匹配及 SRS，ASR、付费反馈和语音使用隔离响应。详见[口语功能矩阵](migration/speaking.md)。
+- 2026-12-06 精听播放器已接入原生媒体、字幕、听写、词卡、语流、精讲、重译与续播。5 类隔离浏览器场景覆盖本地音视频、390/820/1330px 视口、千条字幕与任务清理。全量为 682 项通过、1 项跳过、1 个既有 `test_cet6.py` 收集错误。旧播放器链接可用，默认入口仍为旧版。详见[功能矩阵与验收边界](migration/listening-player.md)。
 - 2026-12-05 状态：六业务路由（精听、阅读、词书、生词、句子、错句）与首页、搜索、五类设置、目标、复习、语音知识均已迁移；阅读详情已迁到 `#/reader/<id>`，旧 `/reading/<id>` 保留回退；精听播放器仍保留旧版，默认入口未切换。
 - 2026-12-05 阅读器：`test_modern_reader.py` 以隔离数据、真实 Python 服务与 Chrome/CDP 覆盖加载/空态/404、失败恢复表单、SSE 外刊刷新、分页/页缘翻页与图片、双语、译文语言不匹配提示、书签恢复、`?s=` 深链、章节抽屉、词卡、句子收藏、精讲、语流音变、高亮、摘要标记已读、重新翻译确认、快捷键与 390px 窄屏。真实 TTS、阅读器内 MDX iframe、章节生成/实际重译、手动恢复提交、未缓存外刊抓取、护眼配色全组合和部分摘要链接尚未实机验证。
 - 2026-12-05 收尾：句子/错句的计数、练习切换、评分分档、错词划线、跳转按钮与空态已对齐旧版；精听库补齐“粘贴链接”与 Ctrl+V 自动导入提示；设置补上 API 用量卡片，词书与学习设置的目标/复习入口改走 React 路由；`test_modern_dictionary.py`、`test_modern_study.py`、`test_modern_reader.py` 已纳入 Git 白名单。`npm run typecheck`、`npm run build` 通过；`pytest tests -q --continue-on-collection-errors --ignore=tests/test_start_modern.py` 为 666 passed、1 skipped、1 个既有收集错误（`tests/test_cet6.py`）。
@@ -11,7 +13,7 @@
 - Python `/modern/` 保留实验入口；`/api/ui-translations` 已移除，旧版 i18n 仅供旧页面暂留。未切换旧入口。
 - 构建通过，主 JS 687.48 kB；业务页面按路由懒加载，Translation/Speech/DataSettings 已拆包，Vite 仅提示主包超过 500 kB。
 - 失败项已关闭：`test_modern_appearance.py` 的 CDP 返回值与 fixture 签名问题已修复并通过；该测试及 `test_modern_dictionary.py`、`test_modern_study.py` 均已纳入 Git 白名单。
-- 验证入口限定为 `tests/`；`tests/test_cet6.py` 仍因导入已删除的 `echoloop.graded` 收集失败，属既有问题。
+- 验证入口限定为 `tests/`。`tests/test_cet6.py` 的历史收集错误已修复，当前覆盖 CET-SET6 题库及反馈和缓存外刊的跟读来源。
 - 未进行真实密钥/模型下载/音频/备份恢复/LAN 实机操作；不宣称全部设置完成。未人工验收完整页面视觉。工作区含未提交迁移文件，未提交/推送。
 
 ### 阅读器 P1/P2 收口 · 2026-12-05
@@ -28,10 +30,10 @@
 ### 2. 资料库和词汇（已完成）
 index.html/index.js -> 精听资料库（/api/library、现有导入任务/SSE/轮询）；reading.html/reading.js -> 阅读资料库（/api/classics 与已有文章接口）；wordbook/vocab/sentences/mistakes -> 生词与收藏管理，复用原数据契约。每个页面独立切换链接，详情尚未迁移时保留旧跳转。
 ### 3. 学习模块
-goals/review/knowledge/speaking/writing 等，保持计划、测评、SRS 与语流音变后端，验证写操作与原记录兼容。
+目标、复习、语音知识及口语练习已接入新版。下一阶段先审计写作与翻译的真实任务、评分量表、历史和挑战词契约，再迁移其交互。
 ### 4. 阅读器与公共查词/标注（阅读器已接入，部分功能待实机）
 公共词典、词卡、按需 MDX、英英/双解、收藏与标为认识已迁移，并同时接入句子页与阅读器。`article.js` 的加载、外刊 SSE、分页、进度、章节、选区/标注、精讲、语流音变、摘要与快捷键已由 `features/reader` 实现；复用了 `MarkedText`/`WordCard`/`MdxPanel`、`LessonContent` 与 `ConnectedLine`。旧 `/reading/<id>` 仍可直接访问，React 内部链接统一走 `#/reader`。MDX HTML 仍只进 `sandbox=""` iframe，不注入主文档。剩余验收集中在真实音频、词典 iframe、生成任务和少数交互细节。
 ### 5. 精听播放器
-保留媒体 DOM 生命周期、字幕同步、循环/暂停/听写/快捷键、标注与进度。对高频时间更新测性能，复用词典与标注。
+新版走 `#/player/<id>?t=…&dictate=wrong`，旧版路径仍可访问。媒体时钟和词级高亮留在媒体层，停留在同一句时高频媒体事件无需 React 提交。下一阶段使用真实资料库和真实翻译/解析供应商验收，覆盖不同格式、设备及主题。
 ### 6. 发布切换
 完成全部业务覆盖、全量回归、视觉及真实场景验收、静态资源打包及许可，逐步切默认路由，保留回滚，最后清理旧实现。

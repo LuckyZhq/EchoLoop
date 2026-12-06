@@ -7,14 +7,16 @@ interface MarkedTextProps {
   marks?: Mark[];
   learning?: Set<string>;
   onWord?: (word: string, index: number, event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void;
-  onMark?: (key: string, surface: string, index: number) => void;
+  onMark?: (key: string, surface: string, index: number, event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => void;
   className?: string;
+  wordOffset?: number;
+  inline?: boolean;
 }
 
-export function MarkedText({ text, marks = [], learning, onWord, onMark, className }: MarkedTextProps) {
+export function MarkedText({ text, marks = [], learning, onWord, onMark, className, wordOffset = 0, inline }: MarkedTextProps) {
   const nodes: ReactNode[] = [];
   let cursor = 0;
-  let index = 0;
+  let index = wordOffset;
 
   const pushWords = (segment: string) => {
     let end = 0;
@@ -77,8 +79,8 @@ export function MarkedText({ text, marks = [], learning, onWord, onMark, classNa
         data-key={mark.key}
         role="button"
         tabIndex={0}
-        onClick={() => onMark?.(mark.key, surface, start)}
-        onKeyDown={event => keyActivate(event, () => onMark?.(mark.key, surface, start))}
+        onClick={event => onMark?.(mark.key, surface, start, event)}
+        onKeyDown={event => keyActivate(event, () => onMark?.(mark.key, surface, start, event))}
       >
         {inner}
       </mark>,
@@ -87,5 +89,6 @@ export function MarkedText({ text, marks = [], learning, onWord, onMark, classNa
   }
   if (cursor < text.length) pushWords(text.slice(cursor));
 
-  return <div className={className}>{nodes}</div>;
+  const Tag = inline ? "span" : "div";
+  return <Tag className={className}>{nodes}</Tag>;
 }

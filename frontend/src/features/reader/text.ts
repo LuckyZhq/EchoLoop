@@ -65,10 +65,12 @@ export function markRangeFor(profile: ReaderProfile) {
   return { lo, hi, perCue: 2 };
 }
 
-export function visibleMarks(cue: ReaderCue, profile: ReaderProfile): ReaderMark[] {
+export function visibleMarks(
+  cue: ReaderCue, profile: ReaderProfile,
+  known = new Set([...(profile.known || []), ...(profile.mature || [])].map(word => word.toLowerCase())),
+): ReaderMark[] {
   const marks = cue.marks || [];
   const range = markRangeFor(profile);
-  const known = new Set([...(profile.known || []), ...(profile.mature || [])].map(word => word.toLowerCase()));
   const note = (key: string): ReaderNote => cue.notes?.[key] || {};
   const order = (key: string) => note(key).rank || 9000;
   const words = [...new Set(marks.filter(mark => mark.type === "word").map(mark => mark.key))]

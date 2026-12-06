@@ -24,7 +24,7 @@ const firstLetterHint = (text: string) => text.replace(/[A-Za-z][A-Za-z'’-]*/g
 function sourceLabel(item: Sentence) {
   const title = (item.sourceTitle || "").trim();
   const wrapped = title ? (title.startsWith("《") ? title : `《${title}》`) : "";
-  if (item.videoId && !item.videoGone) return <span>视频 · <a href={legacyUrl(`/player/${encodeURIComponent(item.videoId)}?t=${item.time || 0}`)}>{wrapped || "原视频"}{Number.isFinite(Number(item.time)) ? ` ${fmtTime(Number(item.time))}` : ""} ↗</a></span>;
+  if (item.videoId && !item.videoGone) return <span>视频 · <a href={routeUrl(`/player/${encodeURIComponent(item.videoId)}?t=${item.time || 0}`)}>{wrapped || "原视频"}{Number.isFinite(Number(item.time)) ? ` ${fmtTime(Number(item.time))}` : ""} ↗</a></span>;
   if (item.articleId && !item.articleGone) return <span>文章 · <a href={routeUrl(`/reading/${encodeURIComponent(item.articleId)}#s${item.sentenceIndex || 0}`)}>{wrapped || "原文章"} ↗</a></span>;
   if (item.videoId) return <span>视频（已删除）</span>;
   if (item.articleId) return <span>文章（已删除）</span>;
@@ -211,7 +211,7 @@ export function SentencesPage() {
           <p className="source-tags">{sourceLabel(item)}</p>
         </div> : <>
           <div className="sentence-body"><MarkedText className="sentence-en marked-text" text={item.text} learning={dictionary.saved} onWord={(word, index, event) => void openLookup(event.currentTarget, word, item, index)} />{item.zh && <p className="sentence-zh">{item.zh}</p>}<p className="source-tags">{sourceLabel(item)}</p></div>
-          <div className="sentence-actions">{item.media && <Button size="xs" variant="outline" onClick={() => playClip(item)}>原声</Button>}<Button size="xs" variant="outline" onClick={() => void speak(item.text)}>朗读</Button>{item.videoId && !item.videoGone && <Button size="xs" variant="outline" onClick={() => window.location.assign(legacyUrl(`/player/${encodeURIComponent(item.videoId!)}?t=${item.time || 0}`))}>跳转视频</Button>}{item.articleId && !item.articleGone && <Button size="xs" variant="outline" onClick={() => window.location.assign(routeUrl(`/reading/${encodeURIComponent(item.articleId!)}#s${item.sentenceIndex || 0}`))}>跳转原文</Button>}<Button size="xs" variant="outline" onClick={() => void copy(item)}>复制</Button><Button size="xs" variant="outline" onClick={() => void openLesson(item)}>解析</Button><Button size="xs" variant="ghost" onClick={() => setRemove(item)}>删除</Button></div>
+          <div className="sentence-actions">{item.media && <Button size="xs" variant="outline" onClick={() => playClip(item)}>原声</Button>}<Button size="xs" variant="outline" onClick={() => void speak(item.text)}>朗读</Button>{item.videoId && !item.videoGone && <Button size="xs" variant="outline" onClick={() => window.location.assign(routeUrl(`/player/${encodeURIComponent(item.videoId!)}?t=${item.time || 0}`))}>跳转视频</Button>}{item.articleId && !item.articleGone && <Button size="xs" variant="outline" onClick={() => window.location.assign(routeUrl(`/reading/${encodeURIComponent(item.articleId!)}#s${item.sentenceIndex || 0}`))}>跳转原文</Button>}<Button size="xs" variant="outline" onClick={() => void copy(item)}>复制</Button><Button size="xs" variant="outline" onClick={() => void openLesson(item)}>解析</Button><Button size="xs" variant="ghost" onClick={() => setRemove(item)}>删除</Button></div>
         </>}
       </article>;
     })}</div> : query ? <EmptyState title="没有找到符合当前筛选或搜索条件的金句。" /> : <EmptyState title="还没有金句摘录。" detail="在播放器右侧的逐句原文里，或文章里每句后面，点星标即可收入「金句摘录」。" />}

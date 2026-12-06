@@ -63,4 +63,7 @@ export interface VocabItem extends Note {
 export interface Profile {
   track?: string;
   hasMdx?: boolean;
+  markRange?: { lo: number; hi: number; perCue: number };
+  known?: string[];
+  mature?: string[];
 }

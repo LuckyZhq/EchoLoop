@@ -57,7 +57,7 @@ const CONTRACTIONS: [RegExp, string][] = [
   [/^(\w+)'ll$/, "$1 will"], [/^(\w+)'d$/, "$1 would"], [/^(\w+)'s$/, "$1 is"],
 ];
 
-function dictTokens(text: string) {
+export function dictTokens(text: string) {
   return text.replace(/[’‘`]/g, "'").match(/[A-Za-z0-9]+(?:'[A-Za-z]+)*/g) || [];
 }
 function spelling(word: string) {
@@ -146,8 +146,8 @@ export function gradeDictation(answer: string, typed: string): DictationResult {
   const display = words.map((text, owner) => {
     const parts = status.filter((_, index) => left[index].owner === owner);
     const kinds = new Set(parts.map(part => part.s));
-    const state: "ok" | "spell" | "wrong" = kinds.size === 1
-      ? ([...kinds][0] as "ok" | "spell" | "wrong" | "miss") === "miss" ? "wrong" : [...kinds][0] as "ok" | "spell" | "wrong"
+    const state = kinds.size === 1
+      ? [...kinds][0]
       : [...kinds].every(kind => kind === "ok" || kind === "spell") ? "spell" : "wrong";
     return { text, s: state, typed: [...new Set(parts.map(part => part.typed).filter(Boolean))].join(" ") };
   });
@@ -159,7 +159,7 @@ let ttsState: { status?: string } | null = null;
 let ttsCheckedAt = 0;
 const neuralAccents = new Set(["uk", "uk-male", "us"]);
 
-function systemSpeak(text: string, rate: number) {
+export function systemSpeak(text: string, rate: number) {
   if (!("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(text);

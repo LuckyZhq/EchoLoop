@@ -34,7 +34,7 @@ AUDIO_EXT = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audi
 SAFE_REC = re.compile(r"^[0-9a-f]{16}\.(webm|ogg|m4a|mp3|wav)$")
 FILLERS = {"um", "uh", "er", "erm", "ah", "hmm", "mm"}
 FILLER_PHRASES = ("you know", "i mean", "kind of", "sort of")
-_lock = threading.Lock()
+_lock = threading.RLock()
 
 
 @lru_cache(maxsize=1)
@@ -149,10 +149,11 @@ def delivery(words: list[dict], duration: float) -> dict:
 # ------------------------------------------------------------------ history
 
 def _read_history() -> list[dict]:
-    try:
-        return json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+    with _lock:
+        try:
+            return json.loads(HISTORY_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
 
 
 def add_history(entry: dict) -> dict:

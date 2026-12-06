@@ -3,6 +3,9 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   const data = await response.json().catch(() => null);
   if (!response.ok) throw new Error(data?.error || `请求失败（HTTP ${response.status}）`);
   if (data === null) throw new Error("后端返回了无效响应");
+  if (options.method && options.method !== "GET" && /^\/api\/(?:vocab|sentences|known|profile)(?:\/|$)/.test(path)) {
+    try { localStorage.setItem("echoloop:study-change", `${Date.now()}:${path.split("/")[2]}`); } catch { /* optional cross-tab update */ }
+  }
   return data as T;
 }
 export function post<T>(path: string, body: object): Promise<T> {
@@ -29,6 +32,7 @@ export function legacyUrl(path: string) {
   return import.meta.env.DEV ? new URL(path, import.meta.env.VITE_ECHOLOOP_BACKEND || "http://127.0.0.1:8765").href : path;
 }
 export function routeUrl(path: string) {
+  if (/^\/player\/[A-Za-z0-9_-]{1,80}(?:\?[^#\\]*)?$/.test(path)) return `#${path}`;
   const routes: Record<string, string> = {
     "/listening": "#/listening",
     "/reading": "#/reading",
@@ -39,6 +43,7 @@ export function routeUrl(path: string) {
     "/goals": "#/goals",
     "/review": "#/review",
     "/knowledge": "#/knowledge",
+    "/speaking": "#/speaking",
   };
   if (path === "/reading" || path.startsWith("/reading?")) return `#${path}`;
   if (path.startsWith("/reading/")) {

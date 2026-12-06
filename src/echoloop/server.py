@@ -59,7 +59,7 @@ def save_json(path, obj) -> None:
 
 
 RECENT_PATH = LIBRARY_DIR / "recent.json"
-_recent_lock = threading.Lock()
+_recent_lock = threading.RLock()
 DICT_PASS = 0.9  # same threshold as the player's "练错句"
 
 
@@ -71,7 +71,8 @@ def _read_json(path, default):
 
 
 def load_recent() -> list[dict]:
-    items = _read_json(RECENT_PATH, [])
+    with _recent_lock:
+        items = _read_json(RECENT_PATH, [])
     return items if isinstance(items, list) else []
 
 

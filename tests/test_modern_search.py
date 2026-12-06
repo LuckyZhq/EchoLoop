@@ -61,7 +61,7 @@ SEARCH_DRIVER = SETTINGS_DRIVER.split("  for (const state", 1)[0] + r"""
   await evaluate("Array.from(document.querySelectorAll('.modern-search-history button')).find(b=>b.textContent==='alpha').click()");
   await wait("document.querySelector('.modern-search-result')?.textContent.includes('alpha')");
   await evaluate("Array.from(document.querySelectorAll('.modern-search-filters button')).find(b=>b.textContent.includes('视频')).click()");
-  await wait("document.querySelector('.modern-search-result')?.getAttribute('href')==='/player/demo?t=5'");
+  await wait("document.querySelector('.modern-search-result')?.getAttribute('href')==='#/player/demo?t=5'");
   await setQuery('empty');
   await wait("document.querySelector('[role=status]')?.textContent.includes('没有找到')");
   await setQuery('slow');
