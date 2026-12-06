@@ -46,3 +46,12 @@ index.html/index.js -> 精听资料库（/api/library、现有导入任务/SSE/�
 - 测试可复现性：放行 `tests/conftest.py`、有效测试与 EPUB fixture；启动器测试使用独立 Vite 缓存目录。默认入口与旧版静态页保持原状。
 - 仍未验证：真实 EPUB/外刊/视频/高码率媒体、真实麦克风与 ASR/TTS、真实付费模型、真实用户数据备份恢复、LAN 手机、安装包/升级链路、人工多视口截图和首屏性能指标。
 - 结论：不存在未处理的确认 P0/P1；允许进入真实环境验收和默认入口切换准备，暂不切换默认入口。
+
+### Release Candidate 稳定化 · 2026-12-06（基线 `3982a37`）
+
+- CI：`.github/workflows/ci.yml` 的 Python Job 补全 `npm ci` + `npm run build` + `index.html` 校验，并用 Playwright Chromium 替代不可靠的 Ubuntu `chromium` apt 包；本地 YAML 校验通过，首轮远端结果待推送验证。
+- 录音：`useAudioRecorder` 拒绝隐藏页开始录音；权限申请期间转后台时中止并释放迟到轨道；`SpeakingTestPanel` 在后台取消 Part 2 准备；已提交 ASR 不因隐藏取消。真实 Chromium `background` 场景通过。
+- 数据：奖励键有界幂等（每词 20 键）与无键兼容已核实并补测试；订正“跨标签共享会话”的错误表述；经典原著陈旧序号下章节完成仍保留（补测试）。
+- 可复现性：修正 `test_modern_study` 伪数据音素 id 缺陷（干净环境暴露，真实缓存曾掩盖）；干净快照 `700 passed, 1 skipped`（701 collected）。
+- 发行：`uv build --wheel` 的 wheel 含 `static/modern` 全部资源与许可；解包副本生产启动 `/modern/`、`/api/version` 正常，旧版 `/` 保留。
+- 结论：有条件通过；默认入口未切换。剩余阻塞：真实设备/模型/数据验收、首轮远端 CI、发行包全新 venv 冷安装、人工多视口视觉复核。

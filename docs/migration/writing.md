@@ -10,7 +10,7 @@
 | Task 1 柱状图、折线图和表格 | `static/writing.html:83–117` | `chart.kind/title/unit/categories/series`，历史保存原图，单位涉及 %、$、k、L 和空字符串 | WritingChart | 核对所有原题数值、零/相等值、窄屏和历史 | 已迁移，Chromium 通过 |
 | 输入、草稿、字数和计时 | `static/writing.html:74–80,144–181,300–308` | `writingTab`、`essayDraft:{id}`、`essayDraft:own-{kind}`、`essayPrompt:{kind}`。建议时长为 30 / 30 / 40 / 20 / 20 分钟 | WritingEditor | 五类恢复、新旧互读、输入法、计时和会话清理 | 已迁移，Chromium 通过 |
 | 批改、评分和反馈 | `static/writing.html:184–261`、`server.py` 的 `POST /api/writing/mark`、`writing.py` | 25/40 词提交门槛、12,000 字符上限、题库原题取自后端、CET 15 分制及 106.5 折合、IELTS 9 分制 | WritingEditor、WritingFeedback、MarkedEssay | 跨会话乱序、拒绝/重试、后端历史落盘、异常模型输出 | 已迁移，受控模型通过；真实模型待验 |
-| 挑战词句和显式奖励 | `static/writing.html:310–350`、口语 OutputTargets 和 Reward | `/api/output/targets?limitWords=5&limitSentences=2`、`POST /api/output/reward`、`output_loop.py`。原奖励端点逐词写 SRS，无服务端收据 | 共享 OutputTargets、OutputReward 和 TargetOutcome | 词形、未命中、跨标签去重和口语回归 | 已迁移，Chromium 与口语回归通过 |
+| 挑战词句和显式奖励 | `static/writing.html:310–350`、口语 OutputTargets 和 Reward | `/api/output/targets?limitWords=5&limitSentences=2`、`POST /api/output/reward`、`output_loop.py`。奖励按稳定键在服务端有界幂等（每词最近 20 键），未带键的旧客户端保留原逐词写入 | 共享 OutputTargets、OutputReward 和 TargetOutcome | 词形、未命中、跨标签去重和口语回归 | 已迁移，Chromium 与口语回归通过 |
 | 我的练习、详情和删除 | `static/writing.html:264–290`、`writing.py` 的历史方法 | `GET /api/writing` 返回摘要，`GET/DELETE /api/writing/{id}` 操作单条。记录位于 `library/writing/` | WritingHistory 复用图表和反馈 | 查看、删除确认、失败重试、草稿保留 | 已迁移，Chromium 通过 |
 
 ## 实施顺序

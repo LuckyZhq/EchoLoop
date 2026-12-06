@@ -27,6 +27,7 @@ export function SpeakingTestPanel({ active, info, onSaved }: { active: boolean; 
   const [question, setQuestion] = useState(() => randomQuestion(info.questions, exam, 1));
   const [notes, setNotes] = useState("");
   const [prepSeconds, setPrepSeconds] = useState<number | null>(null);
+  const [backgroundNotice, setBackgroundNotice] = useState("");
   const [clip, setClip] = useState<Blob | null>(null);
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [feedback, setFeedback] = useState<TestEntry | null>(null);
@@ -60,6 +61,18 @@ export function SpeakingTestPanel({ active, info, onSaved }: { active: boolean; 
   }, []);
 
   useLayoutEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState !== "hidden" || prep.current === null) return;
+      window.clearInterval(prep.current);
+      prep.current = null;
+      setPrepSeconds(null);
+      setBackgroundNotice("页面切到后台，准备已取消。请回到页面重新开始。");
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, []);
+
+  useLayoutEffect(() => {
     if (!active) { clearPrep(); setPrepSeconds(null); cancel(); stopAudio(); }
   }, [active, cancel, stopAudio]);
 
@@ -75,6 +88,7 @@ export function SpeakingTestPanel({ active, info, onSaved }: { active: boolean; 
     setFeedback(null);
     setFeedbackBusy(false);
     setFeedbackError("");
+    setBackgroundNotice("");
     prepTargets.current = [];
   }
   function selectQuestion(next: Question | null, mode: Exam, nextPart: Part) {
@@ -95,6 +109,7 @@ export function SpeakingTestPanel({ active, info, onSaved }: { active: boolean; 
   function startAnswer(item: Question, words: string[]) {
     clearPrep();
     setPrepSeconds(null);
+    setBackgroundNotice("");
     audio.stop();
     revision.current++;
     setClip(null);
@@ -161,6 +176,7 @@ export function SpeakingTestPanel({ active, info, onSaved }: { active: boolean; 
   const preparing = prepSeconds !== null;
   const recordLabel = preparing ? "现在开始说" : question?.part === 2 ? "开始准备（1 分钟）" : clip ? "重新回答" : "开始回答";
   return <>
+    {backgroundNotice && <p className="speaking-error" role="alert">{backgroundNotice}</p>}
     <div className="speaking-actions" role="group" aria-label="模考标准">
       {(["cet6", "ielts"] as const).map(mode => <Button key={mode} size="sm" variant="outline" aria-pressed={mode === exam}
         disabled={mode === "cet6" && !info.questions.cet6} onClick={() => {

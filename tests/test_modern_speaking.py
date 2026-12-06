@@ -109,7 +109,7 @@ def live_speaking(tmp_path, monkeypatch, speaking_media):
         httpd.server_close()
 
 
-@pytest.mark.parametrize("scenario", ["shadow", "exam", "lifecycle"])
+@pytest.mark.parametrize("scenario", ["shadow", "exam", "lifecycle", "background"])
 def test_modern_speaking(live_speaking, speaking_media, tmp_path, scenario):
     playwright = playwright_path()
     if not CHROME or not NODE or not playwright:
@@ -137,6 +137,9 @@ def test_modern_speaking(live_speaking, speaking_media, tmp_path, scenario):
         assert {item["part"] for item in model_inputs} == {1, 2}
         assert words.find(words.load(), "prepare")["srs"]["reps"] == 1
         assert (library / "speaking" / "rec" / OLD_REC).exists()
+    if scenario == "background":
+        assert len(shadows) == 2
+        assert all(entry["score"] == 1.0 and entry["text"] == REFERENCE for entry in shadows)
 
 BROWSER = r'''
 const assert = require("node:assert/strict");
@@ -211,6 +214,13 @@ const [base, scenario, wav] = process.argv.slice(2);
     const openRecording = async label => { await button(label).click(); await active(); await waitData(); };
     const stop = async () => { await button("停止录音").click(); };
     const switchTab = async name => { await button(name).click(); };
+    const setHidden = async hidden => {
+      await page.evaluate(h => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") });
+        Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, hidden);
+    };
 
     await go();
     await page.getByTestId("modern-speaking").waitFor();
@@ -365,6 +375,74 @@ const [base, scenario, wav] = process.argv.slice(2);
       assert.equal(posts.filter(path => path === "/api/output/reward").length, 1);
       const history = (await readAPI("/api/speaking")).tests;
       assert.ok(history.some(item => item.mode === "ielts" && item.question === oldQuestion));
+    } else if (scenario === "background") {
+      // Hidden page must not start a new recording.
+      await button("开始跟读").waitFor();
+      await setHidden(true);
+      const calls0 = await page.evaluate(() => window.spy.calls);
+      await button("开始跟读").click();
+      await page.getByText(/页面在后台/u).waitFor();
+      assert.equal(await page.evaluate(() => window.spy.calls), calls0, "hidden start must not request the microphone");
+      await setHidden(false);
+
+      // Permission resolving after the page hides must release every track and never record.
+      await page.evaluate(() => { window.spy.hold = true; });
+      await button("开始跟读").click();
+      await wait(() => Boolean(window.releaseMicrophone));
+      assert.equal(await page.evaluate(() => window.spy.calls), calls0 + 1);
+      await setHidden(true);
+      await page.evaluate(() => { window.spy.hold = false; window.releaseMicrophone(); });
+      await micOff();
+      await page.getByText(/录音已取消/u).waitFor();
+      assert.equal(posts.filter(path => path === "/api/speaking/recognize").length, 0, "hidden permission result never records");
+      await setHidden(false);
+
+      // Foreground recording still works after the background cancellations.
+      await openRecording("开始跟读");
+      await stop();
+      await page.locator("#speaking-shadow").getByText("识别文本匹配").waitFor();
+      await micOff();
+
+      // Part 2 prep countdown ending while hidden must not auto-start recording.
+      await switchTab("口语模考");
+      await button(/Part 2/u).click();
+      await page.getByText("Key points:").waitFor();
+      await button("开始准备（1 分钟）").click();
+      await page.getByText("剩余 60 秒", { exact: false }).waitFor();
+      const calls1 = await page.evaluate(() => window.spy.calls);
+      await setHidden(true);
+      await page.getByText(/准备已取消/u).waitFor();
+      await page.evaluate(() => { window.spy.timeJump = 61000; });
+      await page.waitForTimeout(400);
+      assert.equal(await page.evaluate(() => window.spy.calls), calls1, "background prep-end must not open the microphone");
+      await setHidden(false);
+      await page.evaluate(() => { window.spy.timeJump = 0; });
+
+      // A committed ASR request keeps running when the page hides mid-flight.
+      await switchTab("跟读打分");
+      await page.getByText("The students organised their presentation before the seminar.").waitFor();
+      let releaseAsr;
+      let asrArrived;
+      const asrPending = new Promise(resolve => { asrArrived = resolve; });
+      const asrGate = new Promise(resolve => { releaseAsr = resolve; });
+      const slowAsr = async route => {
+        const response = await route.fetch();
+        asrArrived();
+        await asrGate;
+        await route.fulfill({ response }).catch(() => {});
+      };
+      await page.route("**/api/speaking/recognize", slowAsr);
+      await openRecording("再读一遍");
+      await stop();
+      await asrPending;
+      await micOff();
+      await setHidden(true);
+      await setHidden(false);
+      releaseAsr();
+      await page.unroute("**/api/speaking/recognize", slowAsr);
+      await page.locator("#speaking-shadow").getByText("识别文本匹配").waitFor();
+      await micOff();
+
     } else if (scenario === "lifecycle") {
       await button("开始跟读").waitFor();
       await page.evaluate(() => { window.spy.denied = true; });

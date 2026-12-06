@@ -154,3 +154,24 @@ def test_output_http_endpoints_targets_and_reward(tmp_path, monkeypatch):
     finally:
         httpd.shutdown()
         httpd.server_close()
+
+
+def test_reward_key_bounded_window_and_legacy_compat(tmp_path, monkeypatch):
+    vocab_file = tmp_path / "words.json"
+    monkeypatch.setattr(words, "path", lambda: vocab_file)
+    words.add({"en": "bounded", "zh": "有界", "type": "word"}, "article")
+
+    assert words.grade_reward([("bounded", "good")], "k1") == ["bounded"]
+    assert words.grade_reward([("bounded", "good")], "k1") == []
+    assert words.find(words.load(), "bounded")["srs"]["reps"] == 1
+
+    for i in range(2, 22):
+        assert words.grade_reward([("bounded", "good")], f"k{i}") == ["bounded"]
+    keys = words.find(words.load(), "bounded")["reward_keys"]
+    assert len(keys) == 20 and keys[0] == "k21" and "k1" not in keys
+    assert words.grade_reward([("bounded", "good")], "k1") == ["bounded"]
+
+    before = words.find(words.load(), "bounded")["srs"]["reps"]
+    assert words.grade_reward([("bounded", "good")], "") == ["bounded"]
+    assert words.grade_reward([("bounded", "good")], "") == ["bounded"]
+    assert words.find(words.load(), "bounded")["srs"]["reps"] == before + 2

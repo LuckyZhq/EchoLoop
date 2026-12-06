@@ -34,7 +34,7 @@ React 19 + TypeScript + Vite + Tailwind CSS 4 + Looseleaf（真实上游组件�
 | 精听播放器 | 音视频、字幕及学习交互 | `#/player/<id>`，精听学习入口接通，旧版可回退 | 原视频、媒体、字幕、听写、精讲、重译、词典与学习记录接口 | Chromium 本地 MP4/M4A、练习与恢复、390px、千条字幕 | `test_modern_player.py`；细项见 [功能矩阵](migration/listening-player.md) | 已迁移，真实资料及外部模型待验 |
 | 口语练习 | 跟读、CET-SET6/IELTS、挑战词句和历史 | `#/speaking`，新版导航和首页接通，有旧版回退 | 原口语、ASR、评分、录音和 SRS 接口 | Chromium 原生录音、资源清理、模考计时、奖励与历史 | `test_modern_speaking.py`，见[功能矩阵](migration/speaking.md) | 已迁移，真实设备及模型待验 |
 | 写作与翻译 | 六级作文与汉译英、雅思 Task 2 / Task 1 图表 / G 类书信、历史 | `#/writing`，新版导航和首页接通，旧 `/writing` 回退 | 原写作题库、批改、历史和 SRS 接口；可选批改重试编号 | 原图表、草稿互读、计时、批改会话、历史和奖励 | `test_modern_writing.py`，见[功能矩阵](migration/writing.md) | 已迁移，真实模型待验 |
-| 默认入口与发行 | 旧版为默认入口 | 保留预览入口 | 生产资源由 Python 提供 | 未进行完整验收 | 未进行完整回归 | 未开始 |
+| 默认入口与发行 | 旧版为默认入口 | 保留预览入口 | 生产资源由 Python 提供 | wheel 含 `static/modern` 资源，解包副本生产启动通过 | 干净快照构建/测试通过 | 部分完成（默认入口未切换） |
 
 设置、公共布局、资料库、学习工具、阅读详情、精听播放器、口语练习及写作与翻译已接入新版入口。默认入口仍为旧版。
 
@@ -183,3 +183,11 @@ React 19 + TypeScript + Vite + Tailwind CSS 4 + Looseleaf（真实上游组件�
 - 修复 P2：写作重试未校验 `targetWords`、写作计时暂停仍累计、阅读/播放进度乱序、阅读 beacon 失败无回退、手动恢复晚返回后订阅、`revealCue` RAF 泄漏、文章切换旧请求回写、播放器卸载后 notice 定时器、全局语流请求反复取消、口语后台录音、题目切换结果归属、写作删除并发。
 - 新增 `tests/conftest.py`、测试 fixture 和有效测试的 Git 白名单；新增 `.github/workflows/ci.yml`。默认入口、旧版页面、旧 URL 与用户数据均未切换或清理。
 - 全量结果见本轮最终报告；生产构建主包 `692.23 kB` / gzip `344.81 kB`，体积警告仍在。真实设备、真实模型、安装包和人工视觉验收仍未完成。
+
+### Release Candidate 稳定化 · 2026-12-06
+
+- 基线 `3982a37`。详见 `docs/migration/release-candidate.md`。
+- 修复 CI Python Job 缺少前端构建与 Chromium 安装；修复后台录音边界（隐藏页拒录、权限期间转后台释放轨道、后台 Part 2 准备取消）。
+- 干净快照（`git archive 3982a37` + 本轮改动）：`npm ci`/typecheck/build/`uv sync --frozen` 通过，收集 701 项，`700 passed, 1 skipped`。
+- 修复 `test_modern_study` 伪数据音素 id 缺陷（主工作区真实标注缓存曾掩盖）。
+- `uv build --wheel` 已确认包含 `static/modern` 全部资源；解包副本生产启动 `/modern/`、`/api/version` 正常，旧版 `/` 保留。默认入口未切换，未提交推送。

@@ -1,6 +1,6 @@
 # EchoLoop React 默认入口切换检查清单
 
-基线：`main` / `c86a336`
+基线：`main` / `3982a37`
 
 原则：React 成为默认入口前，旧版入口、旧 URL、旧数据和回滚路径必须同时可用。
 
@@ -10,8 +10,8 @@
 - [x] `npm run typecheck` 通过
 - [x] `npm run build` 通过
 - [x] 生产构建写入 `src/echoloop/static/modern/`
-- [ ] 确认最终安装包/wheel 包含 `static/modern/` 构建产物
-- [ ] 在全新干净克隆中执行一次 `uv sync --frozen`、`npm ci`、`npm run build`
+- [x] 确认最终安装包/wheel 包含 `static/modern/` 构建产物（`uv build --wheel` 含 index、27 js、6 css、22 字体与许可）
+- [x] 在全新干净克隆中执行一次 `uv sync --frozen`、`npm ci`、`npm run build`（`git archive 3982a37` 干净快照 + 本轮改动通过）
 - [ ] 检查 Node、Python、FFmpeg、Chromium 的最小版本说明
 
 ## B. 自动化测试
@@ -21,7 +21,7 @@
 - [x] 启动器测试使用独立 Vite 缓存，不依赖用户现有 Vite
 - [x] 本轮全量测试完成，失败项已定位并修复后复跑
 - [x] 唯一跳过项已解释：`tests/test_graded.py` 对应已移除的 `echoloop.graded`，不纳入发布测试白名单
-- [ ] 提交后从干净克隆重新执行全量测试
+- [x] 干净快照全量测试：701 collected、700 passed、1 skipped（提交后应按最终提交再复跑一次）
 - [ ] 首轮 CI（Ubuntu Python/前端、Windows 启动器）通过
 - [ ] 明确记录 CI 跳过项及平台限制，不以跳过代替通过
 
@@ -33,9 +33,9 @@
 - [x] MDX 仍使用 `sandbox=""` iframe 和 `default-src 'none'` CSP
 - [x] 释义 HTML 经 `formatMeaningHtml` 转义
 - [x] 本轮未删除、覆盖或恢复真实用户数据
-- [ ] 用隔离数据验证备份/恢复后的 `words.json`、`writing/`、`speaking/`、阅读进度
-- [ ] 验证 LAN 模式无法读取 API Key、无法修改本机敏感设置
-- [ ] 验证 API Key 不出现在日志、错误提示和导出文件
+- [x] 用隔离数据验证备份/恢复后的 `words.json`、`writing/`、`speaking/`、阅读进度（`test_backup_network.py`、`test_modern_data_settings.py` 通过）
+- [x] 验证 LAN 模式无法读取 API Key、无法修改本机敏感设置（`test_backup_network.py`、`test_server.py`、`test_settings.py` 通过）
+- [x] 验证 API Key 不出现在日志、错误提示和导出文件（源码核对 + 相关测试通过）
 
 ## D. 真实环境验收（需要用户授权/设备）
 
@@ -89,7 +89,7 @@
 
 ## F. 发布与回滚
 
-- [ ] 确认 React 构建产物进入 wheel/安装包/发行目录
+- [x] 确认 React 构建产物进入 wheel/安装包/发行目录
 - [ ] React 成为默认首页，同时保留 `/classic` 或旧入口
 - [ ] 旧版深链接继续映射到对应 React 页面或旧页
 - [ ] 构建缺失或加载失败时回退旧入口
@@ -102,4 +102,4 @@
 
 **有条件通过，允许进入真实环境验收和默认入口切换准备，但暂不切换默认入口。**
 
-阻塞项：真实设备/真实模型/真实数据验收、安装包构建链路、CI 首轮结果、人工视觉复核。
+阻塞项：真实设备/真实模型/真实数据验收、首轮远端 CI 结果、发行包在全新 venv 的冷安装、人工多视口视觉复核。详见 `docs/migration/release-candidate.md`。

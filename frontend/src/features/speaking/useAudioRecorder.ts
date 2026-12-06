@@ -4,6 +4,7 @@ export type RecordingPhase = "idle" | "requesting" | "recording" | "stopping" | 
 
 interface Operation {
   controller: AbortController;
+  stage: "requesting" | "recording" | "recognizing";
   stream?: MediaStream;
   media?: MediaRecorder;
   context?: AudioContext;
@@ -64,11 +65,11 @@ export function useAudioRecorder() {
 
   const stopWhenHidden = useCallback(() => {
     const op = current.current;
-    if (!op || document.visibilityState !== "hidden" || op.media?.state !== "recording") return;
+    if (!op || document.visibilityState !== "hidden" || (op.stage !== "requesting" && op.stage !== "recording")) return;
     discard();
     setPhase("error");
     setElapsed(0);
-    setError("页面切到后台，录音已停止。请回到页面重新录制。");
+    setError("页面切到后台，录音已取消。请回到页面重新录制。");
   }, [discard]);
 
   useLayoutEffect(() => {
@@ -89,8 +90,14 @@ export function useAudioRecorder() {
 
   const start = async (maxSeconds: number, receive: (blob: Blob, signal: AbortSignal) => Promise<void>) => {
     if (!supported || current.current) return;
+    if (document.visibilityState === "hidden") {
+      setPhase("error");
+      setElapsed(0);
+      setError("页面在后台，无法开始录音。请回到页面后再录。");
+      return;
+    }
     const controller = new AbortController();
-    const op: Operation = { controller };
+    const op: Operation = { controller, stage: "requesting" };
     const { signal } = controller;
     current.current = op;
     setPhase("requesting");
@@ -106,6 +113,13 @@ export function useAudioRecorder() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
       if (signal.aborted) { stopTracks(stream); return; }
       op.stream = stream;
+      if (document.hidden) {
+        discard();
+        setPhase("error");
+        setElapsed(0);
+        setError("页面切到后台，录音已取消。请回到页面重新录制。");
+        return;
+      }
       const type = formats.find(format => MediaRecorder.isTypeSupported?.(format));
       const media = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
       op.media = media;
@@ -114,6 +128,7 @@ export function useAudioRecorder() {
       media.onerror = () => failed(new Error("录音失败，请检查麦克风后重试。"));
       media.onstop = async () => {
         if (signal.aborted) return;
+        op.stage = "recognizing";
         const blob = new Blob(parts, { type: media.mimeType || type || "audio/webm" });
         op.stop = undefined;
         release(op);
@@ -136,6 +151,7 @@ export function useAudioRecorder() {
         try { media.stop(); } catch (reason) { failed(reason); }
       };
       media.start(250);
+      op.stage = "recording";
       const started = performance.now();
       const deadline = started + maxSeconds * 1000;
       op.timer = window.setTimeout(() => op.stop?.(), maxSeconds * 1000);

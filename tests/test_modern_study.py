@@ -113,8 +113,8 @@ def study_modern(live_modern, monkeypatch):
         for index, match in enumerate(re.finditer(r"\S+", text)):
             word = re.sub(r"^[^A-Za-z]+|[^A-Za-z]+$", "", match.group(0)) or match.group(0)
             surface_phones = [
-                {"id": f"p{index}-d-0", "display": letter, "ipa": letter}
-                for letter in ("tɝn" if index == 0 else "ɪt")
+                {"id": f"p{index}-d-{phone}", "display": letter, "ipa": letter}
+                for phone, letter in enumerate("tɝn" if index == 0 else "ɪt")
             ]
             tokens.append({
                 "text": match.group(0), "word": word, "char_start": match.start(), "char_end": match.end(),

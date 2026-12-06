@@ -76,6 +76,8 @@ def test_out_of_order_recent_writes_keep_newest(isolated_media_and_reading, monk
     assert server.load_recent()[0]["time"] == 90.0
     server.touch_recent("vid_seq", 5.0, "tab-a", 6)
     assert server.load_recent()[0]["time"] == 5.0
+    server.touch_recent("vid_seq", 5.0, "tab-a", 6)
+    assert server.load_recent()[0]["time"] == 5.0
 
 
 def test_classics_overview_puts_recently_read_book_first(isolated_media_and_reading):
@@ -275,3 +277,22 @@ window.addEventListener("load", async () => {
         assert progress_posts and progress_posts[0].get("completed") is False, f"expected readAt progress POST, got {progress_posts}"
     finally:
         httpd.shutdown()
+
+
+def test_classics_completed_chapter_survives_stale_sequence(tmp_path, monkeypatch):
+    book_id = "b" + "0" * 31
+    chapters = [{"chapterIndex": 1, "articleId": None}, {"chapterIndex": 2, "articleId": None}]
+    current = {"last_chapter_index": 2, "last_sentence_index": 5, "completed_chapters": [], "client_session": "tab-a", "client_seq": 10}
+    monkeypatch.setattr(classics, "book_chapters", lambda bid: chapters)
+    monkeypatch.setattr(classics, "book_progress", lambda bid: dict(current))
+    monkeypatch.setattr(book_importer, "books_dir", lambda: tmp_path)
+    def _write(path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    monkeypatch.setattr(book_importer, "_json_write", _write)
+
+    stale = {"completed_chapter": 1, "client_session": "tab-a", "client_seq": 3}
+    result = classics.update_book_progress(book_id, stale)
+    assert 1 in result["completed_chapters"]
+    assert result["last_chapter_index"] == 2

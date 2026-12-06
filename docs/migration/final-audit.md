@@ -2,7 +2,7 @@
 
 审计日期：2026-12-06
 
-Git 基线：`main` / `c86a336`（`Migrate writing and translation practice to React`）
+Git 基线：`main` / `3982a37`（`Stabilize React migration and test reproducibility`；RC 复核见 `docs/migration/release-candidate.md`）
 
 审计方式：源码、API 契约、生产构建和自动化测试。真实用户数据、付费模型、真实麦克风、真实媒体和安装包未在本轮执行。
 
@@ -53,6 +53,8 @@ Git 基线：`main` / `c86a336`（`Migrate writing and translation practice to R
 - 主要业务页面均有 React 实现，未发现“React 页面只能跳回旧版才能完成核心业务”的 P0/P1 遗漏。
 - 旧版静态页面、旧 URL、旧数据目录和默认入口均保留。
 - 真实媒体、真实麦克风、真实模型、真实词典全量、真实用户数据和安装包仍属于未验证项。
-- 本轮修复了奖励重复写入、写作请求一致性、阅读/播放进度乱序、卸载后回调、测试白名单和启动器测试隔离等确定问题。
-- 本轮全量结果：`698 passed, 1 skipped`。唯一跳过项是 `tests/test_graded.py`：被测模块 `echoloop.graded` 已移除，该文件不属于发布测试白名单。
-- 目前可以进入“真实环境验收 + 默认入口切换准备”阶段，但不应在真实环境验收完成前直接把 React 设为默认入口。
+- 已修复奖励重复写入、写作请求一致性、阅读/播放进度乱序、卸载后回调、测试白名单与启动器测试隔离；RC 轮次进一步修复 CI Python Job 前端构建、后台录音边界与 `test_modern_study` 伪数据缺陷。
+- 干净快照结果：`701 collected`，`700 passed, 1 skipped`。唯一跳过项是 `tests/test_graded.py`：被测模块 `echoloop.graded` 已移除，不在发布测试白名单。
+- 生产 wheel（`uv build --wheel`）已确认包含 `static/modern` 全部资源；解包副本生产启动 `/modern/`、`/api/version` 正常，旧版 `/` 保留。
+- CI 已补全 Python Job 的前端构建与 Chromium 安装，但首轮远端结果仍待授权推送后验证。
+- 目前可进入“真实环境验收 + 默认入口切换准备”阶段，但真实设备/数据/模型验收、多视口视觉复核、首轮 CI 与发行包冷安装完成前，不应把 React 设为默认入口。
