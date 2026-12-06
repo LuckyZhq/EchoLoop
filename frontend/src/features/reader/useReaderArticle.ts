@@ -11,6 +11,8 @@ export function useReaderArticle(id: string) {
   const [streamAttempt, setStreamAttempt] = useState(0);
   const request = useRef(0);
   const fetched = useRef("");
+  const activeId = useRef(id);
+  activeId.current = id;
 
   const load = useCallback(async (signal?: AbortSignal) => {
     const sequence = ++request.current;
@@ -42,12 +44,15 @@ export function useReaderArticle(id: string) {
     if (!uncached || fetched.current === id) return;
     fetched.current = id;
     void api<ReaderUnit>(`/api/periodicals/${encodeURIComponent(id)}/fetch`, { method: "POST", body: "{}" })
-      .then(next => setUnit(next))
-      .catch(reason => setUnit(current => current ? {
-        ...current,
-        content_status: "failed",
-        error_reason: reason instanceof Error ? reason.message : String(reason),
-      } : current));
+      .then(next => { if (activeId.current === id) setUnit(next); })
+      .catch(reason => {
+        if (activeId.current !== id) return;
+        setUnit(current => current ? {
+          ...current,
+          content_status: "failed",
+          error_reason: reason instanceof Error ? reason.message : String(reason),
+        } : current);
+      });
   }, [id, unit]);
 
   useEffect(() => {
@@ -107,13 +112,16 @@ export function useReaderArticle(id: string) {
 export function useReaderHighlights(id: string, cueCount: number) {
   const [highlights, setHighlights] = useState<import("./types").ReaderHighlight[]>([]);
   const [error, setError] = useState("");
+  const activeId = useRef(id);
+  activeId.current = id;
 
   useEffect(() => {
     const controller = new AbortController();
     setHighlights([]);
+    setError("");
     if (!cueCount) return () => controller.abort();
     void api<import("./types").ReaderHighlight[]>(`/api/reading/${encodeURIComponent(id)}/highlights`, { signal: controller.signal })
-      .then(items => setHighlights(Array.isArray(items) ? items : []))
+      .then(items => { if (!controller.signal.aborted) setHighlights(Array.isArray(items) ? items : []); })
       .catch(reason => {
         if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
       });
@@ -125,6 +133,7 @@ export function useReaderHighlights(id: string, cueCount: number) {
       method: "POST",
       body: JSON.stringify(payload),
     });
+    if (activeId.current !== id) return saved;
     setHighlights(items => {
       const index = items.findIndex(item => item.id === saved.id);
       return index >= 0 ? items.map(item => item.id === saved.id ? saved : item) : [...items, saved];
@@ -134,6 +143,7 @@ export function useReaderHighlights(id: string, cueCount: number) {
 
   const remove = useCallback(async (highlightId: string) => {
     await api(`/api/reading/${encodeURIComponent(id)}/highlights/${encodeURIComponent(highlightId)}`, { method: "DELETE" });
+    if (activeId.current !== id) return;
     setHighlights(items => items.filter(item => item.id !== highlightId));
   }, [id]);
 

@@ -76,5 +76,28 @@ def test_essay_marking_and_history(tmp_path, monkeypatch):
     assert writing.delete(entry["id"]) and not writing.history()
 
 
+def test_retried_mark_checks_target_words(tmp_path, monkeypatch):
+    monkeypatch.setattr(writing, "WRITING_DIR", tmp_path)
+    calls = 0
+
+    def chat(source, settings, instructions, timeout=90, **options):
+        nonlocal calls
+        calls += 1
+        return json.dumps({"overall": 6, "criteria": [{"name": n, "band": 6, "comment": "c"} for n in writing.CRITERIA["task1"]],
+                           "corrections": [], "rewrite": "Better."})
+
+    monkeypatch.setattr("echoloop.translate.chat", chat)
+    kind, task = writing.find_task("t1-energy")
+    entry = {"kind": kind, "taskId": task["id"], "prompt": task["prompt"], "chart": task.get("chart"),
+             "essay": "Coal rised. " * 30, "words": 60, "seconds": 120}
+    request_id = "a" * 32
+    first = writing.mark_and_save(entry, None, "zh-CN", ["analyze"], request_id)
+    assert first["targetWords"] == ["analyze"]
+    retried = writing.mark_and_save(entry, None, "zh-CN", ["analyze"], request_id)
+    assert retried["id"] == first["id"] and calls == 1
+    with pytest.raises(writing.MarkConflict):
+        writing.mark_and_save(entry, None, "zh-CN", ["different"], request_id)
+
+
 def test_word_count():
     assert writing.word_count("It's a well-known fact: 3 of 10 people agree.") == 9

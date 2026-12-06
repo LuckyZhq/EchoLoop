@@ -127,7 +127,7 @@ def test_output_http_endpoints_targets_and_reward(tmp_path, monkeypatch):
 
         req = urllib.request.Request(
             f"{base}/api/output/reward",
-            data=json.dumps({"words": ["analyze", "knownone", "unknown"]}).encode("utf-8"),
+            data=json.dumps({"words": ["analyze", "knownone", "unknown"], "key": "writingReward:test"}).encode("utf-8"),
             headers={"Content-Type": "application/json"},
             method="POST",
         )
@@ -140,6 +140,17 @@ def test_output_http_endpoints_targets_and_reward(tmp_path, monkeypatch):
         assert rec["srs"]["reps"] == 1
         assert rec["srs"]["ivl"] == 1
         assert rec["srs"]["due"] > time.time()
+
+        duplicate = urllib.request.Request(
+            f"{base}/api/output/reward",
+            data=json.dumps({"words": ["analyze"], "key": "writingReward:test"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(duplicate) as r:
+            duplicate_res = json.loads(r.read().decode("utf-8"))
+        assert duplicate_res["rewarded"] == []
+        assert words.find(words.load(), "analyze")["srs"]["reps"] == 1
     finally:
         httpd.shutdown()
         httpd.server_close()

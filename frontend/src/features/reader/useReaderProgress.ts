@@ -2,6 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 
 const STORE_PREFIX = "reader:last:";
+const SESSION = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const sequences = new Map<string, number>();
+
+function nextSequence(bookId: string) {
+  const value = (sequences.get(bookId) ?? 0) + 1;
+  sequences.set(bookId, value);
+  return value;
+}
 
 export function readBookmark(id: string) {
   return readBookmarkState(id).sentence;
@@ -69,10 +77,11 @@ export function useReaderProgress({
     const body = JSON.stringify({
       last_chapter_index: value.chapterIndex,
       last_sentence_index: value.sentence,
+      client_session: SESSION,
+      client_seq: nextSequence(value.bookId),
     });
     if (leaving && navigator.sendBeacon) {
-      navigator.sendBeacon(url, new Blob([body], { type: "application/json" }));
-      return;
+      if (navigator.sendBeacon(url, new Blob([body], { type: "application/json" }))) return;
     }
     if (leaving) {
       void fetch(url, {
@@ -85,6 +94,15 @@ export function useReaderProgress({
     }
     void api(url, { method: "POST", body }).catch(() => {});
   }, []);
+
+  const lastScope = useRef(`${id}|${scope}`);
+  useEffect(() => {
+    const next = `${id}|${scope}`;
+    if (lastScope.current !== next) {
+      lastScope.current = next;
+      flush(false);
+    }
+  }, [flush, id, scope]);
 
   useEffect(() => {
     const local = readBookmarkState(id);
@@ -156,7 +174,11 @@ export function useReaderProgress({
     if (bookId && chapterIndex !== undefined) {
       await api(`/api/classics/${encodeURIComponent(bookId)}/progress`, {
         method: "POST",
-        body: JSON.stringify({ completed_chapter: chapterIndex }),
+        body: JSON.stringify({
+          completed_chapter: chapterIndex,
+          client_session: SESSION,
+          client_seq: nextSequence(bookId),
+        }),
       });
       setBookProgress(current => current ? {
         ...current,

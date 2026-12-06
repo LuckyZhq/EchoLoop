@@ -33,6 +33,7 @@ export function SpeakingTestPanel({ active, info, onSaved }: { active: boolean; 
   const [feedbackBusy, setFeedbackBusy] = useState(false);
   const [feedbackError, setFeedbackError] = useState("");
   const prep = useRef<number | null>(null);
+  const prepTargets = useRef<string[]>([]);
   const revision = useRef(0);
   const notesField = useRef<HTMLTextAreaElement>(null);
   const submitted = useRef(new Set<string>());
@@ -74,6 +75,7 @@ export function SpeakingTestPanel({ active, info, onSaved }: { active: boolean; 
     setFeedback(null);
     setFeedbackBusy(false);
     setFeedbackError("");
+    prepTargets.current = [];
   }
   function selectQuestion(next: Question | null, mode: Exam, nextPart: Part) {
     reset();
@@ -101,10 +103,11 @@ export function SpeakingTestPanel({ active, info, onSaved }: { active: boolean; 
     setFeedbackBusy(false);
     setFeedbackError("");
     const text = questionText(item);
+    const run = revision.current;
     void recorder.start(answerLimit(item), async (value, signal) => {
       setClip(value);
       const recognized = await recognize(value, signal);
-      if (signal.aborted) return;
+      if (signal.aborted || revision.current !== run) return;
       setAnswer({ ...recognized, question: text, part: item.part, mode: item.exam, targetWords: words });
     });
   }
@@ -113,8 +116,12 @@ export function SpeakingTestPanel({ active, info, onSaved }: { active: boolean; 
     if (recorder.phase === "recording" || recorder.phase === "requesting") { recorder.stop(); return; }
     if (!question || busy || !recorder.supported) return;
     const selected = [...targets.selected];
-    if (question.part !== 2 || prep.current !== null) { startAnswer(question, selected); return; }
+    if (question.part !== 2 || prep.current !== null) {
+      startAnswer(question, prep.current !== null ? prepTargets.current : selected);
+      return;
+    }
     audio.stop();
+    prepTargets.current = selected;
     setPrepSeconds(60);
     notesField.current?.focus({ preventScroll: true });
     const deadline = performance.now() + 60000;

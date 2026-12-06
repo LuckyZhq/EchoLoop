@@ -90,7 +90,8 @@ export function WritingEditor({ task, minWords, hasApi, targets, onBack }: {
     if (count < minSubmit) { setError(`至少写 ${minSubmit} 个词再批改。`); return; }
     const targetWords = [...targets.selected];
     const previous = retry.current;
-    const snapshot: Submission = previous?.prompt === promptText && previous.essay === essayText &&
+    const snapshot: Submission = previous?.taskId === task.id && previous.kind === task.kind &&
+        previous.prompt === promptText && previous.essay === essayText &&
         previous.targetWords.join("\n") === targetWords.join("\n")
       ? previous
       : { requestId: newRequestId(), taskId: task.id, kind: task.kind, prompt: promptText,

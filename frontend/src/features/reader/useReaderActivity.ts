@@ -6,8 +6,7 @@ const TICK_MS = 15_000;
 function post(seconds: number, leaving: boolean) {
   const body = JSON.stringify({ kind: "read", seconds });
   if (leaving && navigator.sendBeacon) {
-    navigator.sendBeacon("/api/activity", new Blob([body], { type: "application/json" }));
-    return;
+    if (navigator.sendBeacon("/api/activity", new Blob([body], { type: "application/json" }))) return;
   }
   void fetch("/api/activity", {
     method: "POST",

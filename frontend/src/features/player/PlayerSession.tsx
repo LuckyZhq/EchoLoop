@@ -49,6 +49,7 @@ export function PlayerSession({ videoId, time, dictate, initial, retry, legacyLi
   const media = useRef<HTMLVideoElement>(null);
   const transcript = useRef<HTMLOListElement>(null);
   const noticeTimer = useRef(0);
+  const alive = useRef(true);
   const lookupRun = useRef(0);
   const sentenceBusy = useRef(new Set<string>());
   const sentenceRevision = useRef(0);
@@ -57,6 +58,7 @@ export function PlayerSession({ videoId, time, dictate, initial, retry, legacyLi
   const dictionary = useDictionary({ live: true });
 
   const notice = useCallback((text: string) => {
+    if (!alive.current) return;
     setMessage(text);
     window.clearTimeout(noticeTimer.current);
     noticeTimer.current = window.setTimeout(() => setMessage(""), 4000);
@@ -105,7 +107,14 @@ export function PlayerSession({ videoId, time, dictate, initial, retry, legacyLi
   const translation = useVideoTranslation(videoId, language, acceptTranslation);
 
   const closeWord = useCallback(() => { lookupRun.current++; setWord(null); }, []);
-  useLayoutEffect(() => () => { lookupRun.current++; window.clearTimeout(noticeTimer.current); }, []);
+  useLayoutEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      lookupRun.current++;
+      window.clearTimeout(noticeTimer.current);
+    };
+  }, []);
   useEffect(() => {
     const previous = document.title;
     document.title = `${data.title} · 播放器`;

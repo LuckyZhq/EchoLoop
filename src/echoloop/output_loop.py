@@ -176,19 +176,16 @@ def match_target_words(text: str, target_words: list[str] | None) -> dict:
     return {"usedTargetWords": used, "missedTargetWords": missed}
 
 
-def reward_target_words(target_words: list[str] | None, now: float | None = None) -> list[str]:
+def reward_target_words(target_words: list[str] | None, now: float | None = None,
+                        reward_key: str = "") -> list[str]:
     """Record a contextual output review ('good') for each learning word successfully produced."""
-    rewarded: list[str] = []
+    entries: list[tuple[str, str]] = []
     seen: set[str] = set()
-    vocab = words.load()
     for raw in (target_words or [])[:20]:
         en = str(raw or "").strip()
         k = en.lower()
         if not en or k in seen:
             continue
         seen.add(k)
-        rec = words.find(vocab, en)
-        if rec and rec.get("status") == "learning":
-            if words.grade(en, "good", now=now):
-                rewarded.append(rec.get("en") or en)
-    return rewarded
+        entries.append((en, "good"))
+    return words.grade_reward(entries, reward_key.strip()[:200], now)

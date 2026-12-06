@@ -91,7 +91,10 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
   const [scrollProgress, setScrollProgress] = useState(0);
   const [restored, setRestored] = useState(false);
   const lessonRequest = useRef(0);
+  const manualRun = useRef(0);
   const manualStop = useRef<(() => void) | null>(null);
+  const alive = useRef(true);
+  const revealFrame = useRef(0);
   const restoreStarted = useRef(false);
   const handledAnchor = useRef<number | null>(null);
   const pendingReveal = useRef<number | null>(null);
@@ -165,6 +168,7 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
   const onImage = useCallback((image: ReaderImage) => setLightbox(image), []);
 
   const revealCue = useCallback((index: number, behavior: ScrollBehavior = "auto") => {
+    cancelAnimationFrame(revealFrame.current);
     const target = Math.max(0, Math.min(cues.length - 1, index));
     setSelected(target);
     pagination.anchor(target);
@@ -177,12 +181,13 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
     const reveal = () => {
       const node = document.getElementById(`s${target}`);
       if (node) {
+        revealFrame.current = 0;
         node.scrollIntoView({ block: "center", behavior });
         return;
       }
-      if (attempts++ < 40) requestAnimationFrame(reveal);
+      if (attempts++ < 40 && alive.current) revealFrame.current = requestAnimationFrame(reveal);
     };
-    requestAnimationFrame(reveal);
+    revealFrame.current = requestAnimationFrame(reveal);
   }, [cues.length, pagination.anchor, pagination.goToCue, preferences.paged]);
 
   const changePreferences = useCallback((patch: Partial<ReaderPreferences>) => {
@@ -215,7 +220,14 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
     }
   }, [articleId, completing, progress.complete, unit?.bookId]);
 
-  useEffect(() => () => manualStop.current?.(), []);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      cancelAnimationFrame(revealFrame.current);
+      manualStop.current?.();
+    };
+  }, []);
   useEffect(() => () => {
     retranslateRun.current += 1;
     retranslateStop.current?.();
@@ -241,6 +253,7 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
     event.preventDefault();
     const content = manualText.trim();
     if (!content || manualBusy) return;
+    const run = ++manualRun.current;
     setManualBusy(true);
     setManualProgress("");
     try {
@@ -249,6 +262,7 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
           method: "POST",
           body: JSON.stringify({ content }),
         });
+        if (!alive.current || manualRun.current !== run) return;
         setManualText("");
         await reload();
         return;
@@ -257,19 +271,26 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
         method: "POST",
         body: JSON.stringify({ title: unit?.title || "未命名文章", text: content }),
       });
+      if (!alive.current || manualRun.current !== run) return;
       const done = await new Promise<JobState>((resolve, reject) => {
         manualStop.current?.();
         manualStop.current = subscribeJob(created.id, {
-          onUpdate: current => setManualProgress(`${current.stageLabel || "正在处理"} ${Math.round(Number(current.percent) || 0)}%`),
+          onUpdate: current => {
+            if (alive.current && manualRun.current === run) {
+              setManualProgress(`${current.stageLabel || "正在处理"} ${Math.round(Number(current.percent) || 0)}%`);
+            }
+          },
           onDone: job => { manualStop.current = null; resolve(job); },
           onError: error => { manualStop.current = null; reject(error); },
         });
       });
-      if (done.articleId) location.hash = `#/reader/${encodeURIComponent(done.articleId)}`;
+      if (done.articleId && alive.current && manualRun.current === run) {
+        location.hash = `#/reader/${encodeURIComponent(done.articleId)}`;
+      }
     } catch (reason) {
-      setNotice(reason instanceof Error ? reason.message : String(reason));
+      if (alive.current) setNotice(reason instanceof Error ? reason.message : String(reason));
     } finally {
-      setManualBusy(false);
+      if (alive.current && manualRun.current === run) setManualBusy(false);
     }
   }, [articleId, manualBusy, manualText, reload, unit?.section, unit?.title]);
 
@@ -277,7 +298,9 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
     const controller = new AbortController();
     setSavedSentences(new Map());
     void api<Array<{ id: string; text: string }>>("/api/sentences", { signal: controller.signal })
-      .then(items => setSavedSentences(new Map(items.map(item => [item.text, item.id]))))
+      .then(items => {
+        if (!controller.signal.aborted) setSavedSentences(new Map(items.map(item => [item.text, item.id])));
+      })
       .catch(() => {});
     return () => controller.abort();
   }, [articleId]);
@@ -292,6 +315,7 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
     const controller = new AbortController();
     void api<{ native?: string; nativeOptions?: Record<string, string> }>("/api/language", { signal: controller.signal })
       .then(result => {
+        if (controller.signal.aborted) return;
         const native = result.native;
         if (!native || legacyLang(native) === legacyLang(content)) {
           setLanguageNotice(null);
@@ -313,6 +337,13 @@ function ArticleReaderView({ articleId, initialSentence }: { articleId: string; 
   }, [notice]);
 
   useEffect(() => {
+    cancelAnimationFrame(revealFrame.current);
+    revealFrame.current = 0;
+    manualRun.current += 1;
+    manualStop.current?.();
+    manualStop.current = null;
+    setManualBusy(false);
+    setManualProgress("");
     restoreStarted.current = false;
     handledAnchor.current = null;
     setRestored(false);

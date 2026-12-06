@@ -20,6 +20,14 @@ interface Controls {
 }
 
 const recentWrites = new Map<string, Promise<unknown>>();
+const SESSION = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const sequences = new Map<string, number>();
+
+function nextSequence(id: string) {
+  const value = (sequences.get(id) ?? 0) + 1;
+  sequences.set(id, value);
+  return value;
+}
 
 export function pendingProgress(id: string) {
   return recentWrites.get(id);
@@ -132,7 +140,7 @@ export function usePlayerMedia({
       const time = Math.round(media.currentTime * 10) / 10;
       if (time === savedTime) return;
       savedTime = time;
-      const body = { videoId: id, time };
+      const body = { videoId: id, time, clientSession: SESSION, clientSeq: nextSequence(id) };
       const previous = recentWrites.get(id);
       const send = () => {
         if (leaving && beacon("/api/recent", body)) return;

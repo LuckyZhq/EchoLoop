@@ -257,6 +257,34 @@ def grade(en: str, answer: str, new_item: dict | None = None, now: float | None 
         return rec
 
 
+def grade_reward(entries: list[tuple[str, str]], reward_key: str, now: float | None = None) -> list[str]:
+    """Record one output reward per word for a stable practice key, in a single ledger write."""
+    from . import review
+
+    moment = time.time() if now is None else now
+    rewarded: list[str] = []
+    with _lock:
+        items = load()
+        changed = False
+        for en, answer in entries:
+            rec = find(items, en)
+            if not rec or rec.get("status") != "learning":
+                continue
+            keys = rec.get("reward_keys")
+            keys = keys if isinstance(keys, list) else []
+            if reward_key and reward_key in keys:
+                continue
+            rec["srs"] = review.schedule(rec.get("srs"), answer, moment)
+            rec["status"] = "learning"
+            if reward_key:
+                rec["reward_keys"] = [reward_key, *[key for key in keys if key != reward_key]][:20]
+            changed = True
+            rewarded.append(rec.get("en") or en)
+        if changed:
+            save(items)
+    return rewarded
+
+
 # ------------------------------------------------------------------ 句子收藏
 
 def load_sentences() -> list[dict]:

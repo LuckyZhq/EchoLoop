@@ -62,6 +62,8 @@ def book_progress(book_id: str, chapters: list[dict] | None = None) -> dict | No
         "completed_chapters": sorted(set(progress.get("completed_chapters", [])) |
                                      {chapter["chapterIndex"] for chapter in chapters if chapter["completedAt"]}),
         "updated_at": progress.get("updated_at"),
+        "client_session": progress.get("client_session", ""),
+        "client_seq": progress.get("client_seq", 0),
     }
 
 
@@ -78,12 +80,22 @@ def update_book_progress(book_id: str, updates: dict) -> dict | None:
     from .book_importer import _json_write, books_dir
     with _book_progress_lock:
         progress = book_progress(book_id)
-        if "last_chapter_index" in updates:
-            if updates["last_chapter_index"] != progress["last_chapter_index"]:
-                progress["last_sentence_index"] = 0
-            progress["last_chapter_index"] = updates["last_chapter_index"]
-        if "last_sentence_index" in updates:
-            progress["last_sentence_index"] = updates["last_sentence_index"]
+        session = updates.get("client_session") if isinstance(updates.get("client_session"), str) else ""
+        seq = updates.get("client_seq") if type(updates.get("client_seq")) is int else None
+        stale = bool(session and seq is not None and progress.get("client_session") == session and
+                     type(progress.get("client_seq")) is int and seq < progress["client_seq"])
+        if stale and "completed_chapter" not in updates:
+            return progress
+        if not stale:
+            if "last_chapter_index" in updates:
+                if updates["last_chapter_index"] != progress["last_chapter_index"]:
+                    progress["last_sentence_index"] = 0
+                progress["last_chapter_index"] = updates["last_chapter_index"]
+            if "last_sentence_index" in updates:
+                progress["last_sentence_index"] = updates["last_sentence_index"]
+            if session and seq is not None:
+                progress["client_session"] = session
+                progress["client_seq"] = seq
         if "completed_chapter" in updates:
             index = updates["completed_chapter"]
             progress["completed_chapters"] = sorted(set(progress["completed_chapters"]) | {index})

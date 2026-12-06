@@ -9,14 +9,16 @@ export function usePlayerSpeech(cues: PlayerCue[], current: number, enabled: boo
   const [result, setResult] = useState<{ key: string; data?: CSData; error?: string }>();
   const prefix = JSON.stringify([accent, style, display]);
   const key = prefix + (cues[current]?.text || "");
+  const keyRef = useRef(key);
+  keyRef.current = key;
 
   useEffect(() => {
     if (!enabled || payload) return;
     const controller = new AbortController();
     void api<Payload>("/api/connected-speech/knowledge", { signal: controller.signal }).then(setPayload)
-      .catch(error => { if (!controller.signal.aborted) setResult({ key, error: error.message }); });
+      .catch(error => { if (!controller.signal.aborted) setResult({ key: keyRef.current, error: error.message }); });
     return () => controller.abort();
-  }, [enabled, payload, key]);
+  }, [enabled, payload]);
 
   useEffect(() => {
     if (!enabled || !cues[current]) return;

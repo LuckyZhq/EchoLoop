@@ -149,7 +149,7 @@ def test_existing_backend_does_not_trigger_stale_restart(monkeypatch, tmp_path):
     sys.platform != "win32" or not shutil.which("uv") or not shutil.which("node") or not shutil.which("npm"),
     reason="Windows launcher with uv, Node.js and npm required",
 )
-def test_one_click_launcher_reuses_backend_and_stops_vite(fake_backend):
+def test_one_click_launcher_reuses_backend_and_stops_vite(fake_backend, tmp_path):
     frontend_port = free_port()
     env = os.environ.copy()
     env.update({
@@ -157,7 +157,10 @@ def test_one_click_launcher_reuses_backend_and_stops_vite(fake_backend):
         "ECHOLOOP_DEV_PORT": str(frontend_port),
         "ECHOLOOP_NO_BROWSER": "1",
         "ECHOLOOP_NO_PAUSE": "1",
-            "ECHOLOOP_SKIP_BUILD": "1",
+        "ECHOLOOP_SKIP_BUILD": "1",
+        "ECHOLOOP_VITE_CACHE_DIR": str(tmp_path / "vite-cache"),
+        "ECHOLOOP_LIBRARY": str(tmp_path / "library"),
+        "ECHOLOOP_ARTICLES": str(tmp_path / "articles"),
     })
     process = subprocess.Popen(
         [os.environ.get("COMSPEC", "cmd.exe"), "/c", str(ROOT / "EchoLoop-modern.bat"), "--no-browser"],

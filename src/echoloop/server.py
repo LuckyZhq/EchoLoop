@@ -76,10 +76,19 @@ def load_recent() -> list[dict]:
     return items if isinstance(items, list) else []
 
 
-def touch_recent(vid: str, t: float) -> None:
+def touch_recent(vid: str, t: float, client_session: str = "", client_seq: int | None = None) -> None:
     with _recent_lock:
-        items = [r for r in load_recent() if r.get("videoId") != vid]
-        items.insert(0, {"videoId": vid, "time": round(max(0.0, t), 1), "at": int(time.time())})
+        items = load_recent()
+        existing = next((r for r in items if r.get("videoId") == vid), None)
+        if (existing and client_session and client_seq is not None and
+                existing.get("clientSession") == client_session and
+                type(existing.get("clientSeq")) is int and client_seq < existing["clientSeq"]):
+            return
+        items = [r for r in items if r.get("videoId") != vid]
+        record = {"videoId": vid, "time": round(max(0.0, t), 1), "at": int(time.time())}
+        if client_session and client_seq is not None:
+            record.update(clientSession=client_session, clientSeq=client_seq)
+        items.insert(0, record)
         save_json(RECENT_PATH, items[:10])
 
 
@@ -1562,7 +1571,9 @@ def make_handler(app: App):
                 from . import output_loop
 
                 raw_words = body.get("words") if isinstance(body.get("words"), list) else []
-                rewarded = output_loop.reward_target_words([str(w) for w in raw_words if w])
+                reward_key = str(body.get("key") or "").strip()[:200]
+                rewarded = output_loop.reward_target_words([str(w) for w in raw_words if w],
+                                                           reward_key=reward_key)
                 return self._json({"ok": True, "rewarded": rewarded})
             if p == "/api/writing/mark":
                 settings = load_settings()
@@ -1701,7 +1712,12 @@ def make_handler(app: App):
                     t = float(body.get("time") or 0)
                 except (TypeError, ValueError):
                     t = 0.0
-                touch_recent(vid, t)
+                session = str(body.get("clientSession") or "")[:80]
+                try:
+                    seq = int(body.get("clientSeq"))
+                except (TypeError, ValueError):
+                    seq = None
+                touch_recent(vid, t, session, seq)
                 return self._json({"ok": True})
             if p.startswith("/api/dictation/"):
                 vid = p.rsplit("/", 1)[1]

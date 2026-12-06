@@ -207,33 +207,51 @@ def load(eid: str) -> dict | None:
 def delete(eid: str) -> bool:
     if not SAFE_ID.fullmatch(eid or ""):
         return False
-    path = WRITING_DIR / f"{eid}.json"
-    if not path.is_file():
-        return False
-    path.unlink()
-    return True
+    with _lock:
+        path = WRITING_DIR / f"{eid}.json"
+        if not path.is_file():
+            return False
+        path.unlink()
+        return True
 
 
 class MarkConflict(RuntimeError):
     pass
 
 
+def _normalized_target_words(target_words: list[str] | None) -> list[str]:
+    words: list[str] = []
+    seen: set[str] = set()
+    for raw in target_words or []:
+        word = str(raw or "").strip()
+        if not word or word.lower() in seen:
+            continue
+        seen.add(word.lower())
+        words.append(word)
+    return words[:20]
+
+
 def mark_and_save(entry: dict, settings, lang: str, target_words: list[str] | None,
                   request_id: str = "") -> dict:
     """Associate a retried submission with the same persisted result."""
+    normalized_words = _normalized_target_words(target_words)
     if request_id:
         with _lock:
             saved = load(request_id)
             if saved:
                 if any(saved.get(key) != value for key, value in entry.items()):
                     raise MarkConflict("批改请求与已有记录不一致。")
+                saved_words = saved.get("targetWords")
+                if isinstance(saved_words, list) and _normalized_target_words(saved_words) != normalized_words:
+                    raise MarkConflict("批改请求与已有记录不一致。")
                 return saved
             if request_id in _pending_marks:
                 raise MarkConflict("这次批改仍在进行，请稍后重试或查看「我的练习」。")
             _pending_marks.add(request_id)
         entry = {**entry, "id": request_id}
+    entry = {**entry, "targetWords": normalized_words}
     try:
-        result = mark(entry["kind"], entry["prompt"], entry["essay"], settings, lang, entry["chart"], target_words)
+        result = mark(entry["kind"], entry["prompt"], entry["essay"], settings, lang, entry["chart"], normalized_words)
         return save({**entry, "result": result})
     finally:
         if request_id:

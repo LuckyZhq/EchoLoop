@@ -62,13 +62,24 @@ export function useAudioRecorder() {
     setError("");
   }, [discard]);
 
+  const stopWhenHidden = useCallback(() => {
+    const op = current.current;
+    if (!op || document.visibilityState !== "hidden" || op.media?.state !== "recording") return;
+    discard();
+    setPhase("error");
+    setElapsed(0);
+    setError("页面切到后台，录音已停止。请回到页面重新录制。");
+  }, [discard]);
+
   useLayoutEffect(() => {
     window.addEventListener("pagehide", cancel);
+    document.addEventListener("visibilitychange", stopWhenHidden);
     return () => {
       window.removeEventListener("pagehide", cancel);
+      document.removeEventListener("visibilitychange", stopWhenHidden);
       discard();
     };
-  }, [cancel, discard]);
+  }, [cancel, discard, stopWhenHidden]);
 
   const stop = () => {
     if (!current.current) return;

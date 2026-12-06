@@ -14,7 +14,7 @@ function requestReward(key: string, words: string[]) {
   if (running) return running;
   const send = async () => {
     if (hasReward(key)) return 0;
-    const result = await post<{ rewarded?: string[] }>("/api/output/reward", { words });
+    const result = await post<{ rewarded?: string[] }>("/api/output/reward", { words, key });
     rewarded.add(key);
     try { localStorage.setItem(key, "1"); } catch { /* keep this session's completion */ }
     return result.rewarded?.length ?? 0;
@@ -40,7 +40,7 @@ export function OutputReward({ rewardKey: key, words }: { rewardKey: string; wor
     try {
       const count = await requestReward(key, words);
       setDone(true);
-      setStatus(`已为 ${count} 个词记入复习。`);
+      setStatus(count ? `已为 ${count} 个词记入复习。` : "没有新的词需要记入复习。");
     } catch (reason) { setStatus((reason as Error).message); }
     finally { setBusy(false); }
   }

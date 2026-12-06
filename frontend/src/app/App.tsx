@@ -54,9 +54,14 @@ function readRoute(): Route {
     } catch { return { page: "listening", group: "appearance" }; }
   }
   if (first === "reader" && second) {
-    const raw = query ? new URLSearchParams(query).get("s") : null;
-    const anchor = raw !== null && Number.isInteger(Number(raw)) ? Math.max(0, Number(raw)) : undefined;
-    return { page: "reader", group: "appearance", articleId: decodeURIComponent(second), anchor };
+    try {
+      const raw = query ? new URLSearchParams(query).get("s") : null;
+      const value = raw?.trim() ? Number(raw) : NaN;
+      const anchor = Number.isInteger(value) && value >= 0 ? value : undefined;
+      return { page: "reader", group: "appearance", articleId: decodeURIComponent(second), anchor };
+    } catch {
+      return { page: "reading", group: "appearance" };
+    }
   }
   return { page: pages.includes(first as Page) ? first as Page : "home", group: "appearance" };
 }

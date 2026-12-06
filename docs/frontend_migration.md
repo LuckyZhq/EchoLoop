@@ -175,3 +175,11 @@ React 19 + TypeScript + Vite + Tailwind CSS 4 + Looseleaf（真实上游组件�
 - 已通过：`npm run typecheck`、`npm run build`；`test_modern_reader.py` + `test_modern_reader_regressions.py` 7 passed；全部 modern 前端测试 26 passed；阅读后端 7 个相关文件 62 passed。
 - 新增测试覆盖学习时长（SPA 卸载/隐藏/空闲上限）、滚动深链与书签、分页/滚动位置保持、服务端进度优先与卸载尾量、语音单次回退与停止释放、重译 SSE/POST 清理。
 - 未在单次命令内跑完全量 `pytest tests`：本轮 harness 300 秒超时；已分别运行阅读器、modern 前端和阅读后端回归，既有 `test_cet6.py` 收集问题未扩大处理。
+
+### Migration Stabilization 收口 · 2026-12-06
+
+- 基线 `c86a336`。完成全项目功能矩阵、技术债和发布清单：`docs/migration/final-audit.md`、`docs/migration/technical-debt.md`、`docs/migration/release-checklist.md`。
+- 修复 P1：奖励接口跨浏览器重复推进 SRS；测试白名单遗漏 `conftest.py` 与大量有效测试；启动器测试与现有 Vite 共用缓存锁。
+- 修复 P2：写作重试未校验 `targetWords`、写作计时暂停仍累计、阅读/播放进度乱序、阅读 beacon 失败无回退、手动恢复晚返回后订阅、`revealCue` RAF 泄漏、文章切换旧请求回写、播放器卸载后 notice 定时器、全局语流请求反复取消、口语后台录音、题目切换结果归属、写作删除并发。
+- 新增 `tests/conftest.py`、测试 fixture 和有效测试的 Git 白名单；新增 `.github/workflows/ci.yml`。默认入口、旧版页面、旧 URL 与用户数据均未切换或清理。
+- 全量结果见本轮最终报告；生产构建主包 `692.23 kB` / gzip `344.81 kB`，体积警告仍在。真实设备、真实模型、安装包和人工视觉验收仍未完成。

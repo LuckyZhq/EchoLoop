@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { EmptyState, Notice } from "@/components/ui/page";
 import { api, post } from "@/lib/api";
@@ -44,6 +44,7 @@ export function ShadowingPanel({ active, hasVideo, onSaved }: { active: boolean;
   const [error, setError] = useState("");
   const [blob, setBlob] = useState<Blob | null>(null);
   const [result, setResult] = useState<{ grade: DictationResult; recognized: Recognition; sentence: Sentence } | null>(null);
+  const revision = useRef(0);
   const recorder = useAudioRecorder();
   const audio = useSpeakingAudio();
   const sentence = sentences[index];
@@ -71,6 +72,7 @@ export function ShadowingPanel({ active, hasVideo, onSaved }: { active: boolean;
   }, [active, cancel, stopAudio]);
 
   function reset() {
+    revision.current++;
     recorder.cancel();
     audio.stop();
     setBlob(null);
@@ -103,10 +105,11 @@ export function ShadowingPanel({ active, hasVideo, onSaved }: { active: boolean;
     setBlob(null);
     setResult(null);
     const original = sentence;
+    const run = revision.current;
     void recorder.start(LIMIT, async (clip, signal) => {
       setBlob(clip);
       const recognized = await recognize(clip, signal);
-      if (signal.aborted) return;
+      if (signal.aborted || revision.current !== run) return;
       const grade = gradeDictation(original.text, recognized.text);
       setResult({ grade, recognized, sentence: original });
       await post("/api/speaking/shadow", { text: original.text, score: grade.score, source: original.source, rec: recognized.rec });

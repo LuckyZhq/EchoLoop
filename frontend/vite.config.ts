@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => {
   const backend = env.VITE_ECHOLOOP_BACKEND || "http://127.0.0.1:8765";
   return {
     base: "/static/modern/",
+    cacheDir: process.env.ECHOLOOP_VITE_CACHE_DIR || undefined,
     plugins: [react(), tailwindcss()],
     resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
     server: {
